@@ -1,3 +1,60 @@
+# protoCore 4, phase 1: family headers and core/ directories (3.7.0) -- branch refactor/phase1-family-headers
+
+Spec: "protoCore 4: reestructuracion interna y abstracciones nuevas" (Claude Doc,
+section 6; phases table in section 9).  Phase 1 is mechanical: files move and
+proto_internal.h is cut into one header per family, without changing a line of
+logic.  Phases 1-3 ship as 3.7.x (no ABI change: proto_internal.h is not
+installed and protoCore.h only forward-declares Cell/BigCell).
+
+Decisions taken here (not spelled out in the spec):
+- A `core/base/` family holds what every family needs today: platform shims,
+  the tagged-pointer union and tag constants, ExpectedTag/toImpl, CellType and
+  Cell.  It is the seed of view 2 (protoCoreSPI.h) in phase 2.
+- RangeIterator goes to numeric; ReturnReference, the per-thread caches and
+  ProtoSpaceImplementation to space; AttributeCacheEntry and
+  MutableValueCacheEntry to object; computeContentHash to string.
+- The static_assert list at the end of proto_internal.h is split: each family
+  header ends with the asserts of its own cell types.  BigCell stays in
+  core/gc/ and includes every family (phase 3 removes it).
+- Family headers include each other where a complete type is needed; the
+  rule "a family includes no other family" belongs to phases 2-3 (through
+  view 2) and is not enforced yet.
+- Inline helpers that are local to ProtoObject.cpp / ProtoSpace.cpp and used on
+  hot paths (resolveMutableState, getShapeCache, ...) move to the family header
+  when the .cpp is split, never to another .cpp (no LTO in the build).
+
+Plan:
+- [x] 0. Baseline: Release build of 608b8f81 in worktrees/protocore-phase1-base,
+      full ctest (901/901, 32 s).  Benchmark numbers are taken in step 7,
+      interleaved with the branch build.
+- [x] 1. Cut proto_internal.h into core/<family>/<Family>Internal.h (base, gc,
+      space, object, numeric, list, keyed, string, external, concurrent,
+      module); proto_internal.h becomes an umbrella that includes them all.
+      Build + ctest.
+- [ ] 2. Move the .cpp/.h files of core/ into their family directories and
+      update CMakeLists.txt.  Build + ctest.
+- [ ] 3. Each core .cpp includes only the family headers it needs instead of
+      the umbrella.  Build + ctest.
+- [ ] 4. Tests, conformance, performance and examples include family headers
+      (or only protoCore.h where they need nothing internal).  Build + ctest.
+- [ ] 5. Split ProtoSpace.cpp (GC loop, allocation, mutable table,
+      prototypes) and ProtoObject.cpp (type dispatch, attributes,
+      inheritance) by responsibility; shared hot inline helpers go to the
+      family header.  Build + ctest; check with nm/objdump that the hot
+      helpers are still inlined.
+- [ ] 6. Delete proto_internal.h; static rules in
+      scripts/conformance/check_static.py (protoCore.h includes nothing under
+      core/, no file includes proto_internal.h); DESIGN.md rule 4 rewritten.
+- [ ] 7. Final checks once: full ctest, ASan + TSan builds of the suite,
+      benchmarks A/B against the baseline with an A/A control and a fresh
+      library copy per run (perf stat -r 3 cycles).
+- [ ] 8. Review section below; commits one per step (one per family where
+      the step is per family).
+
+## Review (phase 1)
+
+(pending)
+
 # Unmanaged-scope wakeup and block-copy toStdString (3.3.1) -- branch perf/unmanaged-scope-tostdstring
 
 From protoClojure's grep investigation (protoClojure branch
