@@ -107,7 +107,7 @@ bool moduleIntact(ProtoContext* c, const ProtoObject* module, proto::proto_long 
 //
 // MUTATION THAT MUST TURN THIS RED (1): delete the
 // globalModuleRootTable().forEachCaptured(...) call from GC Phase 4 in
-// core/ProtoSpace.cpp.  The table is still captured, still never freed — and the
+// core/space/ProtoSpace.cpp.  The table is still captured, still never freed — and the
 // module's CONTENTS are collected, because the mark never entered through it.
 // This is the "never freed is not a root" proof.
 //

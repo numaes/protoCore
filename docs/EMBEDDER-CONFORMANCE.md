@@ -285,7 +285,7 @@ code. The conventions genuinely differ:
 
 | Function | Not found | Invalid input | Citation |
 |---|---|---|---|
-| `getAttribute` | `PROTO_NONE` | `nullptr` | `core/ProtoObject.cpp:773-781` — *"nullptr is reserved for invalid input, not 'missing'"* |
+| `getAttribute` | `PROTO_NONE` | `nullptr` | `core/object/ProtoObject.cpp:773-781` — *"nullptr is reserved for invalid input, not 'missing'"* |
 | `getOwnAttribute` | `PROTO_NONE` | `nullptr` | same convention |
 | `getOwnAttributeDirect` | **`nullptr`** | `nullptr` | `headers/protoCore.h` |
 | `hasAttribute` / `hasOwnAttribute` | `PROTO_FALSE` | — | a boolean **object**, never a C++ `bool` |

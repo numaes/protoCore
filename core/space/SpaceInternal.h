@@ -320,7 +320,7 @@ namespace proto {
         ProtoRootSet* roots = nullptr;
 
         /** Shape transition table (PROTOTYPE): opaque, created lazily by
-         *  core/ProtoObject.cpp (ShapeTransitionTable). */
+         *  core/object/ProtoObject.cpp (ShapeTransitionTable). */
         mutable std::atomic<void*> shapeTransitions{nullptr};
 
         /** ProtoSpace::setErrorFactoryWithLength (since 3.5.1; kept here so
@@ -392,7 +392,7 @@ namespace proto {
 
         /**
          * The calling OS thread's shard index: assigned round-robin at the
-         * thread's first walk and kept for its life (core/ProtoSpace.cpp).
+         * thread's first walk and kept for its life (core/space/ProtoSpace.cpp).
          * The same index serves every space of the process.
          */
         static unsigned walkPinShard();
@@ -402,7 +402,7 @@ namespace proto {
          * all on the pin path.  A thread counted in this space's quorum is
          * the only writer of its own set, and the collector reads root sets
          * only while every counted thread is parked, so the stop-the-world
-         * hand-off already orders the two (core/ProtoRootSet.cpp).
+         * hand-off already orders the two (core/gc/ProtoRootSet.cpp).
          *
          *  - The space's main thread (the OS thread that constructed it)
          *    pins in `mainThreadWalkPins`, created with the space.  It is
@@ -427,10 +427,10 @@ namespace proto {
         static ProtoRootSet* walkPinSetFor(ProtoSpace* space);
     };
 
-    /** See ProtoSpaceImplementation::walkPinSetFor (core/ProtoRootSet.cpp). */
+    /** See ProtoSpaceImplementation::walkPinSetFor (core/gc/ProtoRootSet.cpp). */
     ProtoRootSet* createSingleWriterRootSet(ProtoSpace* space, const char* name);
 
-    /** Frees the space's shape transition table (core/ProtoObject.cpp).
+    /** Frees the space's shape transition table (core/object/ProtoObject.cpp).
      *  ~ProtoSpace calls it after deleting the space's root sets. */
     void destroyShapeTransitionTable(const ProtoSpaceImplementation* impl);
 
@@ -446,7 +446,7 @@ namespace proto {
      * (ProtoSpaceImplementation::walkPins) for the duration of a walk that
      * hands control to a callback outside any critical section -- the same
      * root-set mechanism ProtoException uses for a value in flight
-     * (core/ProtoException.cpp).
+     * (core/space/ProtoException.cpp).
      *
      * A walk that allocates no Cell cannot put what it stands on in the
      * caller's young generation, and the caller's automatic locals belong to
@@ -481,7 +481,7 @@ namespace proto {
     static_assert(sizeof(ProtoThreadExtension) <= 64, "ProtoThreadExtension exceeds 64 bytes!");
 
     /**
-     * @brief Park for a stop-the-world, and nothing else (core/ProtoContext.cpp).
+     * @brief Park for a stop-the-world, and nothing else (core/space/ProtoContext.cpp).
      *
      * The parking half of ProtoContext::safepoint(), without the young-
      * generation submission.  Internal to protoCore: it is the poll a native

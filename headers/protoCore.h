@@ -3900,7 +3900,7 @@ namespace proto
         const ProtoList* resolutionChain_;
 
         // P3: RETIRED.  The module list is the process-global ModuleRootTable
-        // (core/ModuleRoots.cpp); removable embedder pins belong in a
+        // (core/module/ModuleRoots.cpp); removable embedder pins belong in a
         // ProtoRootSet (see createRootSet above).  These two fields are retained
         // so the ProtoSpace layout does not change — the same treatment
         // `tupleRoot` and `stringInternMap` already get — and are held empty and

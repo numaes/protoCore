@@ -1,6 +1,6 @@
 // ListStructuralOpsTests.cpp — ProtoList slicing, splitting, slice removal
 // and concatenation through the persistent-AVL join/split algebra
-// (core/ProtoList.cpp, "Structural operations on the AVL form").
+// (core/list/ProtoList.cpp, "Structural operations on the AVL form").
 //
 // Every result is checked three ways:
 //   * CONTENT — element by element (pointer identity) against a naive model

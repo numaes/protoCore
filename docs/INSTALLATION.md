@@ -201,7 +201,7 @@ What differs on Windows, and why Linux and macOS are unaffected:
   (`_beginthreadex` with `STACK_SIZE_PARAM_IS_A_RESERVATION`), instead of the
   executable's `/STACK` default (1 MiB). Since 2.9.0.
 - 128-bit intermediates of the bignum code use the `_umul128` / `_udiv128`
-  intrinsics (`core/WideArith.h`); GCC and Clang use `unsigned __int128`.
+  intrinsics (`core/numeric/WideArith.h`); GCC and Clang use `unsigned __int128`.
   Aligned allocation uses `_aligned_malloc`; `PROTO_PREFETCH` is
   `_mm_prefetch`.
 - The DLL exports every symbol (`WINDOWS_EXPORT_ALL_SYMBOLS`). Static data a

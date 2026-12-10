@@ -48,16 +48,16 @@ no sawtooth, no decay, no trimming.  Three facts in the code make this exact:
 
 * `heapSize` — the count of `Cell`s obtained from the OS — is incremented in
   exactly one place, when `getFreeCells` grows the heap
-  (`core/ProtoSpace.cpp:1797`).  Nothing ever decrements it.
+  (`core/space/ProtoSpace.cpp:1797`).  Nothing ever decrements it.
 * No code frees an OS allocation.  `getFreeCells` calls `posix_memalign` for
   `blocksToAllocate * sizeof(BigCell)` and chains the block into cells.  Since
   2.14.5 it also records the block's base address in a process-wide list that
-  is never destroyed (`retainedHeapBlocks` in `core/ProtoSpace.cpp`), so that
+  is never destroyed (`retainedHeapBlocks` in `core/space/ProtoSpace.cpp`), so that
   retained memory is reachable memory: a runtime's AddressSanitizer run with
   leak detection reports its own leaks, not protoCore's heap
   ([TESTING.md](TESTING.md) § "LeakSanitizer").  Before 2.14.5 only the cell
   chain was kept, and a destroyed space's blocks were referenced by nothing.
-* `ProtoSpace::~ProtoSpace` (`core/ProtoSpace.cpp`) deletes bookkeeping —
+* `ProtoSpace::~ProtoSpace` (`core/space/ProtoSpace.cpp`) deletes bookkeeping —
   root sets, the GC and root contexts, the tuple interner, the `DirtySegment`
   nodes — and frees no cell memory.  It does not delete the symbol table,
   which is process-wide (one per process since 2.2.0) and never destroyed.  Destroying a space does
@@ -90,7 +90,7 @@ than a guess.
 
 `ProtoSpace::setHeapLimits(softCells, hardCells)` fixes a space's ceiling in
 `Cell`s (`headers/protoCore.h:2043`, implementation
-`core/ProtoSpace.cpp:1820-1830`; also settable at startup with
+`core/space/ProtoSpace.cpp:1820-1830`; also settable at startup with
 `PROTOCORE_HEAP_LIMIT_CELLS`, see [../README.md](../README.md) § "Runtime
 Configuration").  `heapSize` never crosses `maxHeapSize` for ordinary mutator
 allocations; a thread that would cross it waits for reclamation, and two
@@ -132,24 +132,24 @@ The mechanism already exists and is used by the kernel itself.  An allocation
 made with a **null `ProtoContext`** becomes perennial:
 
 1. `Cell::operator new(size, context)` forwards to `context->allocCell()`
-   (`core/Cell.cpp:57-60`).  With `context == nullptr` this is a call on a null
+   (`core/gc/Cell.cpp:57-60`).  With `context == nullptr` this is a call on a null
    pointer, which the allocator expects: `ProtoContext::allocCell` tests `this`
    at every branch.
 2. Both branches that could place the cell in a heap are skipped, and control
    reaches the final `else`, which calls
    `posix_memalign(…, 64, sizeof(BigCell))` directly
-   (`core/ProtoContext.cpp:502-506`).  The cell comes from the C library, not
+   (`core/space/ProtoContext.cpp:502-506`).  The cell comes from the C library, not
    from any `ProtoSpace`.
 3. `Cell::Cell` then declines to enrol it: the registration is guarded by
-   `if (context)` (`core/Cell.cpp:38-40`), so `addCell2Context` is not even
+   `if (context)` (`core/gc/Cell.cpp:38-40`), so `addCell2Context` is not even
    called.  `ProtoContext::addCell2Context` carries the same guard on its own
    receiver and simply clears the link for a null context
-   (`core/ProtoContext.cpp:553-563`).
+   (`core/space/ProtoContext.cpp:553-563`).
 
 The consequences follow mechanically.  The cell belongs to no space; it is on
 no thread freelist and in no context's young generation, so it never reaches
 `dirtySegments` and the sweep never examines it; no root scan needs to reach
-it; `heapSize` does not count it (`core/ProtoSpace.cpp:1797` is the only
+it; `heapSize` does not count it (`core/space/ProtoSpace.cpp:1797` is the only
 increment, and it is on the `getFreeCells` path this allocation never takes);
 and nothing frees it — not collection, not `~ProtoSpace`.
 
@@ -158,7 +158,7 @@ and nothing frees it — not collection, not `~ProtoSpace`.
 symbol handle points at the root), with a null context, deliberately and without a collectible
 variant, so that a name keeps its canonical pointer for the life of the process
 and pointer-identity symbol comparison is sound (the header comment of
-`core/SymbolTable.cpp`, and `SymbolTable::intern` / `internUTF8` there).  That
+`core/string/SymbolTable.cpp`, and `SymbolTable::intern` / `internUTF8` there).  That
 includes the candidate that loses an insert race: it is perennial too, and
 since 3.4.0 it is kept reachable on a never-destroyed, lock-free stack
 (`keepLostCandidate`), so LeakSanitizer does not report it.  The index itself
@@ -241,12 +241,12 @@ leaves carry null children, so an *n*-element list at rest is *n* cells — 64
 bytes per element.
 
 The build is not.  `ProtoContext::newList(n, items)`
-(`headers/protoCore.h:1619`, implementation `core/ProtoContext.cpp:691-749`)
+(`headers/protoCore.h:1619`, implementation `core/space/ProtoContext.cpp:691-749`)
 produces the AVL form by repeated `appendLast` over an empty list.  Each
-`appendLast` is an `implInsertAt` (`core/ProtoList.cpp:185-187`) that
+`appendLast` is an `implInsertAt` (`core/list/ProtoList.cpp:185-187`) that
 path-copies a new node at every level it descends and rebalances on the way
-out, allocating further nodes for rotations (`core/ProtoList.cpp:164-182`,
-`rebalance` at `core/ProtoList.cpp:58-82`).  The old spine is not mutated —
+out, allocating further nodes for rotations (`core/list/ProtoList.cpp:164-182`,
+`rebalance` at `core/list/ProtoList.cpp:58-82`).  The old spine is not mutated —
 that is the immutability guarantee — so every superseded node is garbage the
 instant the next one is built.  The cost is on the order of `n·log₂(n)`
 transient cells to leave `n` live.
@@ -312,30 +312,30 @@ This section is a **design boundary, not an open question.**
 that refers to memory outside the cell heap.
 
 * `ProtoContext::fromExternalPointer(void* pointer, void (*finalizer)(void*))`
-  (`headers/protoCore.h:1599`, `core/ProtoContext.cpp:902-904`) wraps a pointer
+  (`headers/protoCore.h:1599`, `core/space/ProtoContext.cpp:902-904`) wraps a pointer
   the embedder already owns.  The cell stores the pointer and the callback
   (`headers/proto_internal.h:2006-2020`).
 * `ProtoContext::newExternalBuffer(unsigned long size)`
   (`headers/protoCore.h:1641`) allocates a contiguous segment with
   `std::aligned_alloc` and ties it to the descriptor cell
-  (`core/ProtoExternalBuffer.cpp:18-28`).
+  (`core/external/ProtoExternalBuffer.cpp:18-28`).
 
 The cell is 64 bytes.  What it refers to may be a gigabyte, and **that memory
 is invisible to every protoCore mechanism**:
 
 * it does not count toward a heap limit, because the only thing counted is
-  cells obtained by `getFreeCells` (`core/ProtoSpace.cpp:1797`) and `size` is
+  cells obtained by `getFreeCells` (`core/space/ProtoSpace.cpp:1797`) and `size` is
   never added to anything;
 * it creates no collection pressure — nothing about its size influences the GC
   trigger, which looks only at the cell free ratio
-  (`ProtoSpace::triggerGC`, `core/ProtoSpace.cpp:1865-1879`);
+  (`ProtoSpace::triggerGC`, `core/space/ProtoSpace.cpp:1865-1879`);
 * it does not appear in `heapSize` or in the cycle statistics
   (`reclaimedLastCycle`, `gcCycleCount`, `headers/protoCore.h:2251`,
   `headers/protoCore.h:2274`), which count cells;
 * neither cell type reports any reference to the marker
   (`ProtoExternalPointerImplementation::processReferences` and its buffer
-  counterpart are deliberately empty — `core/ProtoExternalPointer.cpp:37-47`,
-  `core/ProtoExternalBuffer.cpp:52-58`), so the external region is not part of
+  counterpart are deliberately empty — `core/external/ProtoExternalPointer.cpp:37-47`,
+  `core/external/ProtoExternalBuffer.cpp:52-58`), so the external region is not part of
   the traced graph at all.
 
 The same is true of everything else the embedder allocates for itself:
@@ -346,10 +346,10 @@ it.
 ### The most protoCore can offer is the finalizer
 
 When the wrapping cell is found unreachable, the sweep calls its finalizer
-(`core/ProtoSpace.cpp:843-847`).  For a `ProtoExternalBuffer` protoCore
+(`core/space/ProtoSpace.cpp:843-847`).  For a `ProtoExternalBuffer` protoCore
 performs the release itself — `finalize` frees the segment
-(`core/ProtoExternalBuffer.cpp:60-65`).  For a `ProtoExternalPointer` it calls
-the callback the embedder supplied (`core/ProtoExternalPointer.cpp:49-53`).
+(`core/external/ProtoExternalBuffer.cpp:60-65`).  For a `ProtoExternalPointer` it calls
+the callback the embedder supplied (`core/external/ProtoExternalPointer.cpp:49-53`).
 That is the whole of what the kernel can do.  Going further is impossible; the
 next subsection says why.
 
@@ -382,7 +382,7 @@ Two further limits follow from *when* a finalizer runs:
 * It runs only for a cell that actually reaches a sweep as unreachable.  A
   perennial wrapper is never swept, so its finalizer never runs; and nothing
   runs finalizers at process exit — `~ProtoSpace`
-  (`core/ProtoSpace.cpp:1325`) does not sweep.  External memory still held at
+  (`core/space/ProtoSpace.cpp:1325`) does not sweep.  External memory still held at
   shutdown is released by the operating system tearing the process down, not by
   protoCore.
 
@@ -419,7 +419,7 @@ own external total, and has three things to do with it:
    the size, the sharing and the lifetime.  Keep the total, and include it in
    the sizing rule as its own term.
 2. **Advise the collector.** `ProtoSpace::triggerGC()`
-   (`headers/protoCore.h:2021`, `core/ProtoSpace.cpp:1865-1879`) is advisory: it
+   (`headers/protoCore.h:2021`, `core/space/ProtoSpace.cpp:1865-1879`) is advisory: it
    notifies the collector when fewer than 20% of the heap's cells are free (or
    when a cycle is already under way), and otherwise does nothing at all.
    An embedder that has just dropped many wrappers may call it to bring the
@@ -561,7 +561,7 @@ Recorded because a reader who does not see them will propose one of them.
 ### 7.5 The detector
 
 `ProtoSpace::findMutableCycles(ProtoContext*, unsigned long cellBudget = 0)`
-(`headers/protoCore.h:2245`, implementation `core/MutableCycles.cpp`) is a public
+(`headers/protoCore.h:2245`, implementation `core/gc/MutableCycles.cpp`) is a public
 diagnostic, so a runtime does not need a conformance Host adaptor to ask the
 question:
 

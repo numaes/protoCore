@@ -19,7 +19,7 @@
 #include <gtest/gtest.h>
 #include "ClockDependent.h"
 #include "../headers/protoCore.h"
-#include "../core/AdaptiveHeap.h"
+#include "../core/gc/AdaptiveHeap.h"
 #include "../headers/proto_internal.h"
 
 #include <algorithm>

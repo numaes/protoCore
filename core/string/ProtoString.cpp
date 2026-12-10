@@ -1,0 +1,1695 @@
+/*
+ * ProtoString.cpp
+ *
+ *  Created on: 2020-05-23
+ *      Author: gamarino
+ *
+ * This file implements the ProtoString and its iterator.
+ * The string is implemented as a rope, which is a tree structure
+ * where the leaves are tuples of characters. This allows for efficient
+ * concatenation and slicing operations.
+ */
+
+#include "../../headers/proto_internal.h"
+#include <cassert>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+
+namespace proto {
+
+    // =========================================================================
+    // UTF-8 utilities
+    // =========================================================================
+
+    // Precondition: 'lead' is the first byte of a valid UTF-8 sequence (not a continuation byte).
+    static uint32_t utf8SeqLen(uint8_t lead) {
+        if (lead < 0x80) return 1;
+        if (lead < 0xE0) return 2;
+        if (lead < 0xF0) return 3;
+        return 4;
+    }
+
+    static uint32_t decodeCodepoint(const uint8_t* p) {
+        const uint8_t lead = p[0];
+        if (lead < 0x80) return lead;
+        if (lead < 0xE0) return static_cast<uint32_t>((lead & 0x1Fu) << 6u)  | (p[1] & 0x3Fu);
+        if (lead < 0xF0) return static_cast<uint32_t>((lead & 0x0Fu) << 12u) | (static_cast<uint32_t>(p[1] & 0x3Fu) << 6u)  | (p[2] & 0x3Fu);
+        return               static_cast<uint32_t>((lead & 0x07u) << 18u) | (static_cast<uint32_t>(p[1] & 0x3Fu) << 12u) | (static_cast<uint32_t>(p[2] & 0x3Fu) << 6u) | (p[3] & 0x3Fu);
+    }
+
+    static uint64_t fnv1a(const uint8_t* data, size_t len) {
+        uint64_t h = 14695981039346656037ULL;
+        for (size_t i = 0; i < len; ++i)
+            h = (h ^ data[i]) * 1099511628211ULL;
+        return h;
+    }
+
+    static uint64_t hashCombine(uint64_t a, uint64_t b) {
+        return a ^ (b + 0x9e3779b97f4a7c15ULL + (a << 6) + (a >> 2));
+    }
+
+    // =========================================================================
+    // Forward declarations for AVL primitives and UTF-8 output helper.
+    // These are defined later in the file but are needed by
+    // RopeCharacterIterator and the string accessors.
+    // =========================================================================
+    const ProtoObject* strConcat(ProtoContext* ctx,
+                                  const ProtoObject* a,
+                                  const ProtoObject* b);
+    struct SplitResult { const ProtoObject* left; const ProtoObject* right; };
+    SplitResult strSplit(ProtoContext* ctx, const ProtoObject* node, uint32_t char_index);
+    void strCharAt(const ProtoObject* node, uint32_t index, uint32_t* out);
+    static void appendUTF8CodePoint(std::string& out, unsigned int codepoint);
+
+    // =========================================================================
+    // StringLeafNode
+    // =========================================================================
+
+    StringLeafNode::StringLeafNode(ProtoContext* ctx,
+                                   const uint8_t* bytes, uint8_t byte_cnt,
+                                   uint16_t char_cnt, bool partial)
+        : Cell(ctx)
+        , node_kind(static_cast<uint8_t>(STRING_NODE_LEAF | (partial ? STRING_LEAF_PARTIAL : 0)))
+        , byte_count(byte_cnt)
+        , char_count(char_cnt)
+        , utf8_payload{}
+        , content_hash(computeHash(bytes, byte_cnt))
+    {
+        assert(byte_cnt <= MAX_PAYLOAD);
+        std::memcpy(utf8_payload, bytes, byte_cnt);
+    }
+
+    uint64_t StringLeafNode::computeHash(const uint8_t* bytes, uint8_t len) {
+        return fnv1a(bytes, len);
+    }
+
+    uint32_t StringLeafNode::charToByteOffset(uint32_t char_index) const {
+        uint32_t byte_pos = 0;
+        uint32_t char_pos = 0;
+        while (char_pos < char_index && byte_pos < static_cast<uint32_t>(byte_count)) {
+            byte_pos += utf8SeqLen(utf8_payload[byte_pos]);
+            ++char_pos;
+        }
+        return byte_pos;
+    }
+
+    uint32_t StringLeafNode::codepointAt(uint32_t byte_pos) const {
+        return decodeCodepoint(utf8_payload + byte_pos);
+    }
+
+    const ProtoObject* StringLeafNode::asObject() const {
+        ProtoObjectPointer pa{};
+        pa.stringLeafNode = this;
+        pa.op.pointer_tag = POINTER_TAG_STRING_LEAF_NODE;
+        return pa.oid;
+    }
+
+    const StringLeafNode* StringLeafNode::fromObject(const ProtoObject* obj) {
+        return toImpl<const StringLeafNode>(obj);
+    }
+
+    bool StringLeafNode::isStringLeafNode(const ProtoObject* obj) {
+        if (!obj) return false;
+        ProtoObjectPointer pa{};
+        pa.oid = obj;
+        return pa.op.pointer_tag == POINTER_TAG_STRING_LEAF_NODE;
+    }
+
+    const ProtoObject* StringLeafNode::implAsObject(ProtoContext* /*context*/) const {
+        return asObject();
+    }
+
+    //=========================================================================
+    // Inline string helpers (tagged pointer; up to 7 UTF-32 chars in 54 bits)
+    //=========================================================================
+
+    bool isInlineString(const ProtoObject* o) {
+        if (!o) return false;
+        ProtoObjectPointer pa{};
+        pa.oid = o;
+        return pa.op.pointer_tag == POINTER_TAG_EMBEDDED_VALUE && pa.op.embedded_type == EMBEDDED_TYPE_INLINE_STRING;
+    }
+
+    static proto_ulong inlineStringLength(const ProtoObject* o) {
+        ProtoObjectPointer pa{};
+        pa.oid = o;
+        return pa.inlineString.inline_byte_count;
+    }
+
+    /** Returns the Unicode codepoint at index i for an inline ASCII string (0..127). */
+    static unsigned int inlineStringCharAt(const ProtoObject* o, int i) {
+        ProtoObjectPointer pa{};
+        pa.oid = o;
+        return static_cast<unsigned int>((pa.inlineString.inline_utf8_bytes >> (static_cast<unsigned>(i) * 8u)) & 0xFFu);
+    }
+
+    static proto_ulong getProtoStringSize(ProtoContext* /*context*/, const ProtoObject* o) {
+        if (isInlineString(o)) {
+            // Count Unicode codepoints, not raw bytes.
+            proto_ulong bc = inlineStringByteCount(o);
+            proto_ulong chars = 0;
+            for (proto_ulong i = 0; i < bc; ) {
+                i += utf8SeqLen(inlineStringByte(o, i));
+                ++chars;
+            }
+            return chars;
+        }
+        return static_cast<proto_ulong>(StringInternalNode::charCount(heapStringRoot(o)));
+    }
+
+    static const ProtoObject* getProtoStringGetAt(ProtoContext* context, const ProtoObject* o, int index) {
+        if (isInlineString(o)) {
+            const unsigned int cp = inlineStringCharAt(o, index);
+            return context->fromUnicodeChar(cp);
+        }
+        const ProtoObject* root = heapStringRoot(o);
+        if (!root || index < 0) return nullptr;
+        uint32_t cp = 0;
+        strCharAt(root, static_cast<uint32_t>(index), &cp);
+        return context->fromUnicodeChar(cp);
+    }
+
+    const ProtoObject* createInlineString(ProtoContext* context, int len, const unsigned int* codepoints) {
+        // Pack ASCII codepoints as UTF-8 bytes (one byte each) into the inline_utf8_bytes field.
+        // Layout: pointer_tag(6) | embedded_type(4) | inline_byte_count(3) | inline_utf8_bytes(48) | reserved(3)
+        ProtoObjectPointer pa{};
+        pa.oid = nullptr;
+        pa.inlineString.pointer_tag   = POINTER_TAG_EMBEDDED_VALUE;
+        pa.inlineString.embedded_type = EMBEDDED_TYPE_INLINE_STRING;
+        const int byte_count = (len < INLINE_STRING_MAX_BYTES) ? len : INLINE_STRING_MAX_BYTES;
+        pa.inlineString.inline_byte_count = static_cast<proto_ulong>(byte_count);
+        proto_ulong packed = 0;
+        for (int i = 0; i < byte_count; ++i)
+            packed |= (static_cast<proto_ulong>(codepoints[i] & 0xFF) << (static_cast<unsigned>(i) * 8u));
+        pa.inlineString.inline_utf8_bytes = packed;
+        pa.inlineString.reserved = 0;
+        return reinterpret_cast<const ProtoObject*>(pa.oid);
+    }
+
+    const ProtoObject* createInlineStringUTF8(ProtoContext* /*context*/,
+                                               const uint8_t* bytes,
+                                               uint8_t byte_count) {
+        assert(byte_count <= INLINE_STRING_MAX_BYTES);
+        assert(!byte_count || bytes != nullptr);
+        ProtoObjectPointer pa{};
+        pa.oid = nullptr;
+        pa.inlineString.pointer_tag       = POINTER_TAG_EMBEDDED_VALUE;
+        pa.inlineString.embedded_type     = EMBEDDED_TYPE_INLINE_STRING;
+        pa.inlineString.inline_byte_count = byte_count;
+        proto_ulong packed = 0;
+        for (uint8_t i = 0; i < byte_count; ++i)
+            packed |= (static_cast<proto_ulong>(bytes[i]) << (i * 8u));
+        pa.inlineString.inline_utf8_bytes = packed;
+        pa.inlineString.reserved = 0;
+        return pa.oid;
+    }
+
+    // =========================================================================
+    // Helpers for ProtoString public operations (AVL-based)
+    // =========================================================================
+
+    /** Materialize any string representation to its AVL root node. */
+    static const ProtoObject* getRoot(ProtoContext* ctx, const ProtoObject* strObj) {
+        if (!strObj) return nullptr;
+        if (isInlineString(strObj)) {
+            proto_ulong bc = inlineStringByteCount(strObj);
+            if (bc == 0) return nullptr;
+            uint8_t bytes[INLINE_STRING_MAX_BYTES];
+            for (proto_ulong i = 0; i < bc; ++i)
+                bytes[i] = inlineStringByte(strObj, i);
+            uint16_t chars = 0;
+            for (proto_ulong i = 0; i < bc; ) {
+                i += utf8SeqLen(bytes[i]);
+                ++chars;
+            }
+            return (new(ctx) StringLeafNode(ctx, bytes, static_cast<uint8_t>(bc), chars))->asObject();
+        }
+        return heapStringRoot(strObj);
+    }
+
+    /**
+     * The inline string with the content of a non-empty AVL root, or nullptr
+     * when the content exceeds INLINE_STRING_MAX_BYTES.  Allocates nothing.
+     */
+    static const ProtoObject* inlineFormOfRoot(ProtoContext* ctx, const ProtoObject* root) {
+        // For a leaf node, copy raw UTF-8 bytes directly — no decode/re-encode needed.
+        // This correctly handles all codepoint widths (1-4 bytes).
+        if (StringLeafNode::isStringLeafNode(root)) {
+            auto* leaf = StringLeafNode::fromObject(root);
+            if (leaf->byte_count <= INLINE_STRING_MAX_BYTES) {
+                return createInlineStringUTF8(ctx, leaf->utf8_payload, leaf->byte_count);
+            }
+        } else {
+            // Internal node: collect codepoints and re-encode only when the byte count fits.
+            uint32_t totalBytes = StringInternalNode::byteCount(root);
+            if (totalBytes <= INLINE_STRING_MAX_BYTES) {
+                uint8_t buf[INLINE_STRING_MAX_BYTES];
+                uint32_t pos = 0;
+                uint32_t totalChars = StringInternalNode::charCount(root);
+                for (uint32_t i = 0; i < totalChars; ++i) {
+                    uint32_t cp = 0;
+                    strCharAt(root, i, &cp);
+                    if (cp < 0x80u) {
+                        buf[pos++] = static_cast<uint8_t>(cp);
+                    } else if (cp < 0x800u) {
+                        buf[pos++] = static_cast<uint8_t>(0xC0u | (cp >> 6));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+                    } else if (cp < 0x10000u) {
+                        buf[pos++] = static_cast<uint8_t>(0xE0u | (cp >> 12));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | ((cp >> 6) & 0x3Fu));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+                    } else {
+                        buf[pos++] = static_cast<uint8_t>(0xF0u | (cp >> 18));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | ((cp >> 12) & 0x3Fu));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | ((cp >> 6) & 0x3Fu));
+                        buf[pos++] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+                    }
+                }
+                return createInlineStringUTF8(ctx, buf, static_cast<uint8_t>(pos));
+            }
+        }
+        return nullptr;
+    }
+
+    const ProtoObject* inlineFormOfString(ProtoContext* ctx, const ProtoObject* strObj) {
+        if (isInlineString(strObj)) return strObj;
+        const ProtoObject* root = heapStringRoot(strObj);
+        return root ? inlineFormOfRoot(ctx, root) : nullptr;
+    }
+
+    /** Wrap an AVL root back to the best ProtoString representation (inline if small enough, a heap string otherwise). */
+    static const ProtoObject* wrapRoot(ProtoContext* ctx, const ProtoObject* root) {
+        if (!root) {
+            return createInlineStringUTF8(ctx, nullptr, 0);
+        }
+        if (const ProtoObject* inl = inlineFormOfRoot(ctx, root)) return inl;
+        // The root is the string: no header cell, nothing to allocate.
+        //
+        // No interning here: the global stringInternMap was
+        // a content-keyed dedup, and computeContentHash walks the entire
+        // rope (O(N)).  Insertion of N runtime concats becomes O(N²) —
+        // the dominant cost of `s += 'x'` loops.  Symbols (attribute
+        // keys, identifiers) keep their own perpetual table via
+        // ProtoString::createSymbol; ad-hoc ropes do not need dedup
+        // because comparisons (==/===, sort, hash-table key) walk
+        // content via ProtoObject::compare and getHash returns the
+        // structure-independent content hash.  Skipping the intern saves the
+        // global mutex, the rope-walk hash, and the unbounded-growth
+        // intern set.
+        return heapStringFromRoot(root);
+    }
+
+    /** O(N) rope/AVL traversal: iterates codepoints without repeated descent.
+     *
+     *  For StringLeafNode entries the iterator tracks the *byte* position
+     *  within the leaf's utf8_payload and decodes UTF-8 inline, giving
+     *  true O(1) amortized cost per codepoint (no charToByteOffset scan).
+     *
+     *  For legacy Tuple-based rope nodes the behaviour is unchanged.
+     */
+    class RopeCharacterIterator {
+        static constexpr int MAX_DEPTH = 64;
+        const ProtoObject* stack[MAX_DEPTH];
+        int slotIndex[MAX_DEPTH];     // For leaves: byte offset; for others: state index.
+        int top = -1;
+        ProtoContext* context;
+
+    public:
+        RopeCharacterIterator(ProtoContext* ctx, const ProtoObject* obj) : context(ctx) {
+            if (obj) push(obj);
+        }
+
+        void push(const ProtoObject* obj) {
+            if (top + 1 >= MAX_DEPTH) std::abort();
+            stack[++top] = obj;
+            slotIndex[top] = 0;
+        }
+
+        unsigned int next() {
+            while (top >= 0) {
+                const ProtoObject* current = stack[top];
+                int& idx = slotIndex[top];
+
+                if (isInlineString(current)) {
+                    // idx tracks the current byte position within the inline UTF-8 payload.
+                    uint8_t lead = inlineStringByte(current, static_cast<proto_ulong>(idx));
+                    proto_ulong bc = inlineStringByteCount(current);
+                    if (static_cast<proto_ulong>(idx) < bc) {
+                        uint8_t raw[4] = {0, 0, 0, 0};
+                        uint32_t seqLen = utf8SeqLen(lead);
+                        for (uint32_t b = 0; b < seqLen && static_cast<proto_ulong>(idx) + b < bc; ++b)
+                            raw[b] = inlineStringByte(current, static_cast<proto_ulong>(idx) + b);
+                        idx += static_cast<int>(seqLen);
+                        return static_cast<unsigned int>(decodeCodepoint(raw));
+                    }
+                    top--; continue;
+                }
+
+                if (current->isString(context)) {
+                    if (idx == 0) {
+                        idx = 1;
+                        if (const ProtoObject* root = heapStringRoot(current)) push(root);
+                        continue;
+                    }
+                    top--; continue;
+                }
+
+                if (StringLeafNode::isStringLeafNode(current)) {
+                    const StringLeafNode* leaf = StringLeafNode::fromObject(current);
+                    // idx tracks the current *byte* position within utf8_payload.
+                    uint32_t bytePos = static_cast<uint32_t>(idx);
+                    if (bytePos < static_cast<uint32_t>(leaf->byte_count)) {
+                        uint32_t cp = decodeCodepoint(leaf->utf8_payload + bytePos);
+                        idx += static_cast<int>(utf8SeqLen(leaf->utf8_payload[bytePos]));
+                        return static_cast<unsigned int>(cp);
+                    }
+                    top--; continue;
+                }
+
+                if (StringInternalNode::isStringInternalNode(current)) {
+                    const StringInternalNode* node = StringInternalNode::fromObject(current);
+                    if (idx == 0) {
+                        idx = 1;
+                        if (node->right) push(node->right);
+                        if (node->left)  push(node->left);
+                        continue;
+                    }
+                    top--; continue;
+                }
+
+                if (current->isTuple(context)) {
+                    const ProtoTupleImplementation* tImpl = toImpl<const ProtoTupleImplementation>(current);
+                    if (idx < TUPLE_SIZE) {
+                        const ProtoObject* child = tImpl->slot[idx++];
+                        if (child) {
+                            if (child->isString(context) || child->isTuple(context)) {
+                                push(child);
+                            } else {
+                                return extractCodePoint(child);
+                            }
+                        }
+                        continue;
+                    }
+                    top--; continue;
+                }
+
+                // Fallback for non-tuple/string objects or unknowns
+                if (idx == 0) {
+                    idx = 1;
+                    return extractCodePoint(current);
+                }
+                top--;
+            }
+            return 0; // End of iteration
+        }
+
+        bool hasNext(ProtoContext* ctx) const {
+            if (top < 0) return false;
+
+            // State-preserving lookahead
+            int tempTop = top;
+            int tempSlotIndex[MAX_DEPTH];
+            const ProtoObject* tempStack[MAX_DEPTH];
+            for(int i=0; i<=top; ++i) {
+                tempSlotIndex[i] = slotIndex[i];
+                tempStack[i] = stack[i];
+            }
+
+            while (tempTop >= 0) {
+                const ProtoObject* current = tempStack[tempTop];
+                int& idx = tempSlotIndex[tempTop];
+
+                if (isInlineString(current)) {
+                    // idx is a byte position; check against byte count.
+                    if (idx < (int)inlineStringByteCount(current)) return true;
+                    tempTop--; continue;
+                }
+
+                if (current->isString(ctx)) {
+                    if (idx == 0) {
+                        idx = 1;
+                        const ProtoObject* root = heapStringRoot(current);
+                        if (root) {
+                            tempTop++;
+                            if (tempTop >= MAX_DEPTH) return false;
+                            tempStack[tempTop] = root;
+                            tempSlotIndex[tempTop] = 0;
+                        }
+                        continue;
+                    }
+                    tempTop--; continue;
+                }
+
+                if (StringLeafNode::isStringLeafNode(current)) {
+                    const StringLeafNode* leaf = StringLeafNode::fromObject(current);
+                    if (static_cast<uint32_t>(idx) < static_cast<uint32_t>(leaf->byte_count)) return true;
+                    tempTop--; continue;
+                }
+
+                if (StringInternalNode::isStringInternalNode(current)) {
+                    if (idx == 0) {
+                        // Not yet expanded — children exist, so more codepoints remain.
+                        const StringInternalNode* node = StringInternalNode::fromObject(current);
+                        idx = 1;
+                        if (node->right) {
+                            tempTop++;
+                            if (tempTop >= MAX_DEPTH) return false;
+                            tempStack[tempTop] = node->right;
+                            tempSlotIndex[tempTop] = 0;
+                        }
+                        if (node->left) {
+                            tempTop++;
+                            if (tempTop >= MAX_DEPTH) return false;
+                            tempStack[tempTop] = node->left;
+                            tempSlotIndex[tempTop] = 0;
+                        }
+                        continue;
+                    }
+                    tempTop--; continue;
+                }
+
+                if (current->isTuple(ctx)) {
+                    const ProtoTupleImplementation* tImpl = toImpl<const ProtoTupleImplementation>(current);
+                    if (idx < TUPLE_SIZE) {
+                        const ProtoObject* child = tImpl->slot[idx++];
+                        if (child) {
+                            if (child->isString(ctx) || child->isTuple(ctx)) {
+                                tempTop++;
+                                if (tempTop >= MAX_DEPTH) return false;
+                                tempStack[tempTop] = child;
+                                tempSlotIndex[tempTop] = 0;
+                            } else {
+                                return true;
+                            }
+                        }
+                        continue;
+                    }
+                    tempTop--; continue;
+                }
+
+                if (idx == 0) return true;
+                tempTop--;
+            }
+            return false;
+        }
+
+    private:
+        unsigned int extractCodePoint(const ProtoObject* obj) const {
+            ProtoObjectPointer pa{}; pa.oid = obj;
+            if (pa.op.pointer_tag == POINTER_TAG_EMBEDDED_VALUE && pa.op.embedded_type == EMBEDDED_TYPE_UNICODE_CHAR) {
+                return static_cast<unsigned int>(pa.unicodeChar.unicodeValue & 0x1FFFFFu);
+            } else if (obj && obj->isInteger(context)) {
+                return static_cast<unsigned int>(obj->asLong(context) & 0x1FFFFFu);
+            }
+            return 0;
+        }
+    };
+
+    static int compareStrings(ProtoContext* context, const ProtoObject* s1, const ProtoObject* s2) {
+        if (s1 == s2) return 0;
+
+        const proto_ulong len1 = getProtoStringSize(context, s1);
+        const proto_ulong len2 = getProtoStringSize(context, s2);
+        const proto_ulong minLen = std::min(len1, len2);
+
+        // Use RopeCharacterIterator for both sides to ensure correct UTF-8 decoding
+        // regardless of whether strings are inline (potentially multi-byte) or rope-based.
+        RopeCharacterIterator it1(context, s1);
+        RopeCharacterIterator it2(context, s2);
+        for (proto_ulong i = 0; i < minLen; ++i) {
+            unsigned int cp1 = it1.next();
+            unsigned int cp2 = it2.next();
+            if (cp1 < cp2) return -1;
+            if (cp1 > cp2) return 1;
+        }
+
+        if (len1 < len2) return -1;
+        if (len1 > len2) return 1;
+        return 0;
+    }
+
+    proto_ulong getProtoStringHash(ProtoContext* context, const ProtoObject* o) {
+        if (isInlineString(o)) {
+            // Same FNV-1a over the UTF-8 bytes as computeContentHash: a short
+            // string is inline or heap-backed depending on how it was built.
+            const proto_ulong len = inlineStringByteCount(o);
+            uint8_t bytes[INLINE_STRING_MAX_BYTES];
+            for (proto_ulong i = 0; i < len; ++i)
+                bytes[i] = inlineStringByte(o, i);
+            return fnv1a(bytes, len);
+        }
+        return static_cast<proto_ulong>(computeContentHash(heapStringRoot(o)));
+    }
+
+    //=========================================================================
+    // ProtoStringIteratorImplementation
+    //
+    // O(1) amortised per-codepoint traversal using cached leaf state.
+    //
+    // Strategy:
+    //   - totalSize is cached at construction → implHasNext() is always O(1).
+    //   - currentLeaf tracks the active StringLeafNode; leafBytePos tracks the
+    //     byte offset within that leaf's utf8_payload.  Within a leaf every
+    //     next() call is pure O(1) UTF-8 decode with no tree traversal.
+    //   - When a leaf is exhausted (or on the very first next() call after
+    //     construction), locateLeaf() descends the AVL tree from the root to
+    //     find the leaf that contains charIndex.  This descent is O(log N), but
+    //     because a leaf holds up to 36 bytes (≈9–36 codepoints) the amortised
+    //     cost per codepoint is O(log N / leafSize) ≈ O(1).
+    //   - Inline strings (all ASCII, ≤6 bytes) are handled without any tree
+    //     descent: inlineStringCharAt() decodes them in O(1).
+    //=========================================================================
+
+    ProtoStringIteratorImplementation::ProtoStringIteratorImplementation(
+        ProtoContext* context,
+        const ProtoObject* stringObj,
+        uint32_t i
+    ) : Cell(context)
+      , base(stringObj)
+      , totalSize(stringObj ? static_cast<uint32_t>(getProtoStringSize(context, stringObj)) : 0u)
+      , charIndex(i)
+      , currentLeaf(nullptr)
+      , leafBytePos(0u)
+    {
+        std::memset(_pad, 0, sizeof(_pad));
+    }
+
+    // O(1): totalSize was cached at construction; no tree traversal needed.
+    int ProtoStringIteratorImplementation::implHasNext(ProtoContext* /*context*/) const {
+        return this->base && this->charIndex < this->totalSize;
+    }
+
+    const ProtoObject* ProtoStringIteratorImplementation::implNext(ProtoContext* context) {
+        if (!this->base || this->charIndex >= this->totalSize) return nullptr;
+
+        // Fast path: inline string — decode UTF-8 from the inline payload.
+        // leafBytePos is repurposed here as the byte offset within the inline payload.
+        if (isInlineString(this->base)) {
+            uint8_t raw[4] = {0, 0, 0, 0};
+            proto_ulong bc = inlineStringByteCount(this->base);
+            uint8_t lead = inlineStringByte(this->base, static_cast<proto_ulong>(this->leafBytePos));
+            uint32_t seqLen = utf8SeqLen(lead);
+            for (uint32_t b = 0; b < seqLen && static_cast<proto_ulong>(this->leafBytePos) + b < bc; ++b)
+                raw[b] = inlineStringByte(this->base, static_cast<proto_ulong>(this->leafBytePos) + b);
+            this->leafBytePos = static_cast<uint8_t>(this->leafBytePos + seqLen);
+            this->charIndex++;
+            return context->fromUnicodeChar(decodeCodepoint(raw));
+        }
+
+        // AVL string: if currentLeaf is exhausted or not yet set, descend to the
+        // leaf that contains charIndex.
+        if (this->currentLeaf == nullptr ||
+            static_cast<uint32_t>(this->leafBytePos) >= static_cast<uint32_t>(this->currentLeaf->byte_count)) {
+            locateLeaf(heapStringRoot(this->base));
+        }
+
+        if (!this->currentLeaf) {
+            // Fallback: should not happen for a well-formed string; return null.
+            this->charIndex++;
+            return nullptr;
+        }
+
+        // Decode the next codepoint from the current leaf's UTF-8 payload.
+        assert(this->leafBytePos < this->currentLeaf->byte_count);
+        const uint32_t seqLen = utf8SeqLen(this->currentLeaf->utf8_payload[this->leafBytePos]);
+        const uint32_t cp = decodeCodepoint(this->currentLeaf->utf8_payload + this->leafBytePos);
+        this->leafBytePos = static_cast<uint8_t>(this->leafBytePos + seqLen);
+        this->charIndex++;
+        return context->fromUnicodeChar(cp);
+    }
+
+    void ProtoStringIteratorImplementation::locateLeaf(const ProtoObject* node) {
+        // Descend the AVL tree to find the leaf that contains codepoint at charIndex.
+        // Tracks how many codepoints precede the current subtree so that we can
+        // compute the correct intra-leaf byte offset.
+        uint32_t remaining = this->charIndex;
+
+        while (node) {
+            if (StringInternalNode::isStringInternalNode(node)) {
+                const StringInternalNode* n = StringInternalNode::fromObject(node);
+                if (remaining < n->left_chars) {
+                    node = n->left;
+                } else {
+                    remaining -= n->left_chars;
+                    node = n->right;
+                }
+            } else if (StringLeafNode::isStringLeafNode(node)) {
+                const StringLeafNode* leaf = StringLeafNode::fromObject(node);
+                // remaining is the codepoint index within this leaf.
+                this->currentLeaf = leaf;
+                this->leafBytePos = static_cast<uint8_t>(leaf->charToByteOffset(remaining));
+                return;
+            } else {
+                // Unknown node type — stop traversal.
+                break;
+            }
+        }
+
+        // Could not locate a leaf (e.g., empty AVL tree).
+        this->currentLeaf = nullptr;
+        this->leafBytePos = 0;
+    }
+
+    // Note: each call to implAdvance() is O(log N) — it allocates a new iterator with a cleared
+    // leaf cache, forcing a fresh AVL descent on the next implNext() call.  Use the mutable
+    // nextCodepoint() path (implNext on a reused iterator) for O(N) full traversal instead.
+    const ProtoStringIteratorImplementation* ProtoStringIteratorImplementation::implAdvance(ProtoContext* context) const {
+        if (this->base && this->charIndex < this->totalSize) {
+            return new (context) ProtoStringIteratorImplementation(context, this->base, this->charIndex + 1);
+        }
+        return this;
+    }
+
+    const ProtoObject* ProtoStringIteratorImplementation::implAsObject(ProtoContext* context) const {
+        ProtoObjectPointer p{};
+        p.stringIteratorImplementation = this;
+        p.op.pointer_tag = POINTER_TAG_STRING_ITERATOR;
+        return p.oid;
+    }
+
+    void ProtoStringIteratorImplementation::finalize(ProtoContext* /*context*/) const {}
+
+    void ProtoStringIteratorImplementation::processReferences(
+        ProtoContext* context,
+        void* self,
+        void (*method)(
+            ProtoContext* context,
+            void* self,
+            const Cell* cell
+            )
+    ) const {
+        // Mark the root string object.
+        if (this->base && !isInlineString(this->base)) {
+            if (const Cell* c = this->base->asCell(context)) {
+                method(context, self, c);
+            }
+        }
+        // Mark the cached leaf so the GC does not collect it while the iterator is live.
+        // currentLeaf is advanced in place by the iterator, so load it once.
+        if (const Cell* leaf = this->currentLeaf) {
+            method(context, self, leaf);
+        }
+    }
+
+    proto_ulong ProtoStringIteratorImplementation::getHash(ProtoContext* /*context*/) const {
+        return reinterpret_cast<uintptr_t>(this);
+    }
+
+    const ProtoStringIterator* ProtoStringIteratorImplementation::asProtoStringIterator(ProtoContext* context) const {
+        ProtoObjectPointer p;
+        p.stringIteratorImplementation = this;
+        p.op.pointer_tag = POINTER_TAG_STRING_ITERATOR;
+        return p.stringIterator;
+    }
+
+
+    // ===== Content hash for interning (structure-independent) ===================
+
+    /** Compute FNV-1a over all leaf bytes in left-to-right order.
+     *  This produces the same hash regardless of AVL tree structure. */
+    uint64_t computeContentHash(const ProtoObject* node) {
+        if (!node) return 14695981039346656037ULL;  // FNV offset basis
+        if (StringLeafNode::isStringLeafNode(node)) {
+            auto* leaf = StringLeafNode::fromObject(node);
+            return fnv1a(leaf->utf8_payload, leaf->byte_count);
+        }
+        if (StringInternalNode::isStringInternalNode(node)) {
+            // In-order traversal: collect all leaf bytes sequentially
+            // Use a stack-based approach to avoid recursion
+            struct Frame { const ProtoObject* n; };
+            Frame stack[64];
+            int top = 0;
+            stack[top++] = {node};
+            uint64_t h = 14695981039346656037ULL;
+            while (top > 0) {
+                const ProtoObject* cur = stack[--top].n;
+                if (!cur) continue;
+                if (StringLeafNode::isStringLeafNode(cur)) {
+                    auto* leaf = StringLeafNode::fromObject(cur);
+                    for (uint8_t i = 0; i < leaf->byte_count; ++i)
+                        h = (h ^ leaf->utf8_payload[i]) * 1099511628211ULL;
+                } else if (StringInternalNode::isStringInternalNode(cur)) {
+                    auto* n = StringInternalNode::fromObject(cur);
+                    // Push right first so left is processed first (stack is LIFO)
+                    stack[top++] = {n->right};
+                    stack[top++] = {n->left};
+                }
+            }
+            return h;
+        }
+        return 14695981039346656037ULL;
+    }
+
+    // Build a balanced AVL tree from a contiguous UTF-8 byte array.
+    //
+    // The codepoint count is computed in the leaf branch only.  Counting the
+    // whole range on entry and then discarding the count on every recursive
+    // step made the scan run once per recursion level: ~15 redundant full
+    // passes over a 1 MiB buffer, measured at ~74% of the build time.  Each
+    // byte is now scanned exactly once, by the leaf that owns it;
+    // StringInternalNode's constructor derives total_chars / left_chars from
+    // its children in O(1), so every node carries the same values as before.
+    static const ProtoObject* buildAVL(ProtoContext* ctx,
+                                        const uint8_t* bytes, size_t len) {
+        if (len == 0) return nullptr;
+
+        if (len <= StringLeafNode::MAX_PAYLOAD) {
+            // Count Unicode codepoints in this leaf's range.
+            uint16_t char_cnt = 0;
+            for (size_t i = 0; i < len; ) {
+                i += utf8SeqLen(bytes[i]);
+                ++char_cnt;
+            }
+            return (new(ctx) StringLeafNode(ctx,
+                bytes, static_cast<uint8_t>(len), char_cnt))->asObject();
+        }
+
+        // Split at the leaf boundary nearest the middle, so that every leaf
+        // but the last is full: ceil(len / MAX_PAYLOAD) leaves.  Halving the
+        // length instead left a power-of-two length in 32-byte leaves however
+        // large a leaf is.
+        const size_t leaves = (len + StringLeafNode::MAX_PAYLOAD - 1) / StringLeafNode::MAX_PAYLOAD;
+        size_t mid_byte = ((leaves + 1) / 2) * StringLeafNode::MAX_PAYLOAD;
+        // Back up to a lead byte if we landed in the middle of a multibyte sequence.
+        while (mid_byte > 0 && (bytes[mid_byte] & 0xC0u) == 0x80u) --mid_byte;
+
+        const ProtoObject* left  = buildAVL(ctx, bytes, mid_byte);
+        const ProtoObject* right = buildAVL(ctx, bytes + mid_byte, len - mid_byte);
+        return strConcat(ctx, left, right);
+    }
+
+    const ProtoObject* buildRopeFromUTF8(ProtoContext* ctx, const uint8_t* bytes, size_t len) {
+        return buildAVL(ctx, bytes, len);
+    }
+
+    // =========================================================================
+    // Shared byte-oriented construction (ProtoContext::fromUTF8String,
+    // ProtoString::fromStdString)
+    // =========================================================================
+
+    // Decodes one sequence exactly as ProtoContext::fromUTF8String always has.
+    // *seq receives the number of bytes consumed.  A sequence that is truncated,
+    // or whose continuation bytes are not continuation bytes, degrades to its
+    // lead byte as a one-byte codepoint: that is the historical tolerance of
+    // malformed input, which callers observe in the resulting text.
+    static unsigned int decodeLegacySequence(const uint8_t* s, size_t avail, int* seq) {
+        unsigned int cp;
+        int len;
+        if (s[0] < 0x80u)                 { cp = s[0];         len = 1; }
+        else if ((s[0] & 0xE0u) == 0xC0u) { cp = s[0] & 0x1Fu; len = 2; }
+        else if ((s[0] & 0xF0u) == 0xE0u) { cp = s[0] & 0x0Fu; len = 3; }
+        else                              { cp = s[0] & 0x07u; len = 4; }
+        for (int i = 1; i < len; ++i) {
+            // The original decoder walked a zero-terminated string and stopped
+            // at the NUL; with an explicit length, running out of bytes is the
+            // same condition, and an embedded NUL still fails the continuation
+            // test below, so both agree byte for byte.
+            if (static_cast<size_t>(i) >= avail || (s[i] & 0xC0u) != 0x80u) {
+                cp = s[0];
+                len = 1;
+                break;
+            }
+            cp = (cp << 6) | (s[i] & 0x3Fu);
+        }
+        *seq = len;
+        return cp;
+    }
+
+    // Number of bytes appendUTF8CodePoint would emit for `cp`.
+    static int utf8EncodedLength(unsigned int cp) {
+        if (cp < 0x80u)    return 1;
+        if (cp < 0x800u)   return 2;
+        if (cp < 0x10000u) return 3;
+        return 4;
+    }
+
+    static void encodeUTF8CodePoint(unsigned int cp, uint8_t* out) {
+        if (cp < 0x80u) {
+            out[0] = static_cast<uint8_t>(cp);
+        } else if (cp < 0x800u) {
+            out[0] = static_cast<uint8_t>(0xC0u | (cp >> 6));
+            out[1] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+        } else if (cp < 0x10000u) {
+            out[0] = static_cast<uint8_t>(0xE0u | (cp >> 12));
+            out[1] = static_cast<uint8_t>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[2] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+        } else {
+            out[0] = static_cast<uint8_t>(0xF0u | (cp >> 18));
+            out[1] = static_cast<uint8_t>(0x80u | ((cp >> 12) & 0x3Fu));
+            out[2] = static_cast<uint8_t>(0x80u | ((cp >> 6) & 0x3Fu));
+            out[3] = static_cast<uint8_t>(0x80u | (cp & 0x3Fu));
+        }
+    }
+
+    /** Length of the longest prefix of `bytes` that is well-formed UTF-8 in
+     *  shortest form: the prefix the decode/re-encode round trip leaves as is. */
+    static size_t wellFormedUTF8Prefix(const uint8_t* bytes, size_t len) {
+        size_t i = 0;
+        uint8_t encoded[4];
+        while (i < len) {
+            int seq = 0;
+            const unsigned int cp = decodeLegacySequence(bytes + i, len - i, &seq);
+            if (utf8EncodedLength(cp) != seq) break;
+            encodeUTF8CodePoint(cp, encoded);
+            if (std::memcmp(encoded, bytes + i, static_cast<size_t>(seq)) != 0) break;
+            i += static_cast<size_t>(seq);
+        }
+        return i;
+    }
+
+    /** The canonical form of well-formed UTF-8 bytes: an inline string up to
+     *  INLINE_STRING_MAX_BYTES bytes, a heap string beyond. */
+    static const ProtoObject* stringFromWellFormedUTF8(ProtoContext* ctx,
+                                                       const uint8_t* bytes,
+                                                       size_t len) {
+        if (len <= INLINE_STRING_MAX_BYTES)
+            return createInlineStringUTF8(ctx, bytes, static_cast<uint8_t>(len));
+        return heapStringFromRoot(buildAVL(ctx, bytes, len));
+    }
+
+    const ProtoObject* buildStringFromUTF8Bytes(ProtoContext* ctx,
+                                                 const uint8_t* bytes,
+                                                 size_t len) {
+        // Historical contract: these bytes are decoded to codepoints and
+        // re-encoded, so malformed input is normalised rather than passed
+        // through — `C3 41` becomes `C3 83 41`, and the overlong `C0 80`
+        // collapses to `00`.  Keeping the round trip also keeps buildAVL safe:
+        // its split backs off a continuation byte to find a codepoint
+        // boundary, and a run of more than MAX_PAYLOAD continuation bytes would
+        // walk the split point to 0 and recurse forever.  Re-encoded bytes are
+        // always well formed, so that case stays unreachable.
+        //
+        // For every well-formed input the round trip is the identity, so scan
+        // for that first and, when it holds, build straight from the caller's
+        // bytes with no intermediate copy at all.
+        size_t i = wellFormedUTF8Prefix(bytes, len);
+        if (i == len) return stringFromWellFormedUTF8(ctx, bytes, len);
+
+        // Diverged at byte `i`: keep the canonical prefix, re-encode the rest.
+        std::string normalised(reinterpret_cast<const char*>(bytes), i);
+        normalised.reserve(len);
+        while (i < len) {
+            int seq = 0;
+            const unsigned int cp = decodeLegacySequence(bytes + i, len - i, &seq);
+            appendUTF8CodePoint(normalised, cp);
+            i += static_cast<size_t>(seq);
+        }
+        return stringFromWellFormedUTF8(
+            ctx, reinterpret_cast<const uint8_t*>(normalised.data()), normalised.size());
+    }
+
+    //=========================================================================
+    // ProtoString API
+    //=========================================================================
+
+    proto_ulong ProtoString::getSize(ProtoContext* context) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        if (isInlineString(self)) {
+            proto_ulong bc = inlineStringByteCount(self);
+            proto_ulong chars = 0;
+            for (proto_ulong i = 0; i < bc; ) {
+                i += utf8SeqLen(inlineStringByte(self, i));
+                ++chars;
+            }
+            return chars;
+        }
+        return static_cast<proto_ulong>(StringInternalNode::charCount(heapStringRoot(self)));
+    }
+
+    const ProtoObject* ProtoString::getAt(ProtoContext* context, int index) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const ProtoObject* root = getRoot(context, self);
+        if (!root) return nullptr;
+        uint32_t cp = 0;
+        strCharAt(root, static_cast<uint32_t>(index), &cp);
+        return context->fromUnicodeChar(cp);
+    }
+
+    const ProtoList* ProtoString::asList(ProtoContext* context) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const ProtoObject* root = getRoot(context, self);
+        const ProtoList* list = context->newList();
+        RopeCharacterIterator it(context, root);
+        while (it.hasNext(context)) {
+            uint32_t cp = it.next();
+            list = list->appendLast(context, context->fromUnicodeChar(cp));
+        }
+        return list;
+    }
+
+    const ProtoString* ProtoString::getSlice(ProtoContext* context, int from, int to) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const proto_ulong size = getSize(context);
+        if (from < 0) from = 0;
+        if (to > static_cast<int>(size)) to = static_cast<int>(size);
+        if (from >= to) return ProtoString::fromUTF8(context, "");
+        const ProtoObject* root = getRoot(context, self);
+        auto [_, right] = strSplit(context, root, static_cast<uint32_t>(from));
+        auto [mid, __]  = strSplit(context, right, static_cast<uint32_t>(to - from));
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, mid));
+    }
+
+    int ProtoString::cmp_to_string(ProtoContext* context, const ProtoString* otherString) const {
+        auto* a = reinterpret_cast<const ProtoObject*>(this);
+        auto* b = reinterpret_cast<const ProtoObject*>(otherString);
+        return compareStrings(context, a, b);
+    }
+
+    bool ProtoString::isSymbol() const {
+        ProtoObjectPointer p{};
+        p.oid = reinterpret_cast<const ProtoObject*>(this);
+        return p.op.pointer_tag == POINTER_TAG_SYMBOL;
+    }
+
+    const ProtoString* ProtoString::intern(ProtoContext* context) const {
+        return reinterpret_cast<const ProtoString*>(context->space->symbolTable->intern(
+            context, reinterpret_cast<const ProtoObject*>(this)));
+    }
+
+    const ProtoObject* ProtoString::asObject(ProtoContext* context) const {
+        // Inline, POINTER_TAG_STRING and POINTER_TAG_SYMBOL: the tagged
+        // pointer already IS the canonical object handle.
+        return reinterpret_cast<const ProtoObject*>(this);
+    }
+
+    const ProtoString* ProtoString::setAt(ProtoContext* context, int index, const ProtoObject* character) const {
+        // Remove the character at index, then insert the new one.
+        // GC critical section: the intermediate result of removeAt is held
+        // in a C++ temporary across insertAt; without the guard a sweep
+        // landing between the two would orphan its rope subtree.
+        ProtoContext::CriticalSection cs(context);
+        return removeAt(context, index)->insertAt(context, index, character);
+    }
+
+    const ProtoString* ProtoString::insertAt(ProtoContext* context, int index, const ProtoObject* character) const {
+        // Encode character to a single-codepoint string, then use insertAtString
+        unsigned int cp = 0;
+        ProtoObjectPointer pa{}; pa.oid = character;
+        if (pa.op.pointer_tag == POINTER_TAG_EMBEDDED_VALUE && pa.op.embedded_type == EMBEDDED_TYPE_UNICODE_CHAR) {
+            cp = static_cast<unsigned int>(pa.unicodeChar.unicodeValue & 0x1FFFFFu);
+        } else if (character && character->isInteger(context)) {
+            cp = static_cast<unsigned int>(character->asLong(context) & 0x1FFFFFu);
+        }
+        uint8_t buf[4];
+        uint8_t len = 0;
+        if (cp < 0x80u)         { buf[0] = static_cast<uint8_t>(cp); len = 1; }
+        else if (cp < 0x800u)   { buf[0] = 0xC0u | (cp >> 6); buf[1] = 0x80u | (cp & 0x3Fu); len = 2; }
+        else if (cp < 0x10000u) { buf[0] = 0xE0u | (cp >> 12); buf[1] = 0x80u | ((cp >> 6) & 0x3Fu); buf[2] = 0x80u | (cp & 0x3Fu); len = 3; }
+        else                    { buf[0] = 0xF0u | (cp >> 18); buf[1] = 0x80u | ((cp >> 12) & 0x3Fu); buf[2] = 0x80u | ((cp >> 6) & 0x3Fu); buf[3] = 0x80u | (cp & 0x3Fu); len = 4; }
+
+        // GC critical section: we hold a freshly built StringLeafNode and
+        // the result of strSplit (a tuple of left/right rope subtrees) in
+        // C++ locals across strConcat, which itself allocates rope nodes.
+        // Without the guard a sweep mid-construction would orphan any of
+        // those intermediate cells.
+        ProtoContext::CriticalSection cs(context);
+        auto* charLeaf = new(context) StringLeafNode(context, buf, len, 1);
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const ProtoObject* root = getRoot(context, self);
+        auto [left, right] = strSplit(context, root, static_cast<uint32_t>(index));
+        const ProtoObject* result = strConcat(context, strConcat(context, left, charLeaf->asObject()), right);
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, result));
+    }
+
+    const ProtoString* ProtoString::setAtString(ProtoContext* context, int index, const ProtoString* otherString) const {
+        // Replace characters starting at index with those from otherString.
+        // GC critical section: `removed` is a freshly built rope held in
+        // a C++ local across insertAtString.
+        ProtoContext::CriticalSection cs(context);
+        proto_ulong otherLen = otherString->getSize(context);
+        const ProtoString* removed = removeSlice(context, index, index + static_cast<int>(otherLen));
+        return removed->insertAtString(context, index, otherString);
+    }
+
+    const ProtoString* ProtoString::insertAtString(ProtoContext* context, int index, const ProtoString* otherString) const {
+        // GC critical section: same rope construct + concat pattern as
+        // insertAt above; without the guard, the split result and the
+        // intermediate strConcat node are reachable only via C++ locals.
+        ProtoContext::CriticalSection cs(context);
+        auto* self     = reinterpret_cast<const ProtoObject*>(this);
+        auto* charsObj = reinterpret_cast<const ProtoObject*>(otherString);
+        const ProtoObject* root = getRoot(context, self);
+        auto [left, right] = strSplit(context, root, static_cast<uint32_t>(index));
+        const ProtoObject* result = strConcat(context,
+                                               strConcat(context, left, getRoot(context, charsObj)),
+                                               right);
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, result));
+    }
+
+    const ProtoString* ProtoString::splitFirst(ProtoContext* context, int count) const {
+        proto_ulong size = getSize(context);
+        if (count <= 0) return ProtoString::fromUTF8(context, "");
+        if (count >= static_cast<int>(size)) return const_cast<ProtoString*>(this);
+        return getSlice(context, 0, count);
+    }
+
+    const ProtoString* ProtoString::splitLast(ProtoContext* context, int count) const {
+        proto_ulong size = getSize(context);
+        if (count <= 0) return ProtoString::fromUTF8(context, "");
+        if (count >= static_cast<int>(size)) return const_cast<ProtoString*>(this);
+        return getSlice(context, static_cast<int>(size) - count, static_cast<int>(size));
+    }
+
+    const ProtoString* ProtoString::removeFirst(ProtoContext* context, int count) const {
+        proto_ulong size = getSize(context);
+        if (count <= 0) return const_cast<ProtoString*>(this);
+        if (count >= static_cast<int>(size)) return ProtoString::fromUTF8(context, "");
+        return getSlice(context, count, static_cast<int>(size));
+    }
+
+    const ProtoString* ProtoString::removeLast(ProtoContext* context, int count) const {
+        proto_ulong size = getSize(context);
+        if (count <= 0) return const_cast<ProtoString*>(this);
+        if (count >= static_cast<int>(size)) return ProtoString::fromUTF8(context, "");
+        return getSlice(context, 0, static_cast<int>(size) - count);
+    }
+
+    const ProtoString* ProtoString::removeAt(ProtoContext* context, int index) const {
+        return removeSlice(context, index, index + 1);
+    }
+
+    const ProtoString* ProtoString::removeSlice(ProtoContext* context, int from, int to) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const proto_ulong size = getSize(context);
+        if (from < 0) from = 0;
+        if (to > static_cast<int>(size)) to = static_cast<int>(size);
+        if (from >= to) return const_cast<ProtoString*>(this);
+        // GC critical section: two strSplit results plus a strConcat
+        // node, all reachable only via C++ locals until wrapRoot.
+        ProtoContext::CriticalSection cs(context);
+        const ProtoObject* root = getRoot(context, self);
+        auto [left, rest]  = strSplit(context, root, static_cast<uint32_t>(from));
+        auto [_,    right] = strSplit(context, rest, static_cast<uint32_t>(to - from));
+        return reinterpret_cast<const ProtoString*>(
+            wrapRoot(context, strConcat(context, left, right)));
+    }
+
+    const ProtoStringIterator* ProtoString::getIterator(ProtoContext* context) const {
+        return (new (context) ProtoStringIteratorImplementation(
+                    context, reinterpret_cast<const ProtoObject*>(this), 0))->asProtoStringIterator(context);
+    }
+
+    static void appendUTF8CodePoint(std::string& out, unsigned int codepoint) {
+        if (codepoint < 0x80u) {
+            out += static_cast<char>(codepoint);
+        } else if (codepoint < 0x800u) {
+            out += static_cast<char>(0xC0u | (codepoint >> 6));
+            out += static_cast<char>(0x80u | (codepoint & 0x3Fu));
+        } else if (codepoint < 0x10000u) {
+            out += static_cast<char>(0xE0u | (codepoint >> 12));
+            out += static_cast<char>(0x80u | ((codepoint >> 6) & 0x3Fu));
+            out += static_cast<char>(0x80u | (codepoint & 0x3Fu));
+        } else if (codepoint < 0x110000u) {
+            out += static_cast<char>(0xF0u | (codepoint >> 18));
+            out += static_cast<char>(0x80u | ((codepoint >> 12) & 0x3Fu));
+            out += static_cast<char>(0x80u | ((codepoint >> 6) & 0x3Fu));
+            out += static_cast<char>(0x80u | (codepoint & 0x3Fu));
+        }
+    }
+
+    // Appends the UTF-8 of one leaf payload to `out`.
+    //
+    // The output is defined as the per-code-point conversion: decode at each
+    // lead byte (decodeCodepoint, which may read up to three bytes past
+    // `count`, inside the same object, exactly as RopeCharacterIterator does)
+    // and re-encode (appendUTF8CodePoint, which drops values above U+10FFFF).
+    // Every constructor stores well-formed UTF-8, for which that is the
+    // identity, so the common case is one block copy.  The check is ASCII
+    // only: a leaf with a non-ASCII byte takes the per-code-point loop over
+    // its own bytes, which reproduces the definition for any content,
+    // malformed bytes included, and still avoids the rope iterator.
+    static void appendLeafUTF8(std::string& out, const uint8_t* payload, uint32_t count) {
+        uint8_t high = 0;
+        for (uint32_t i = 0; i < count; ++i) high |= payload[i];
+        if ((high & 0x80u) == 0) {
+            out.append(reinterpret_cast<const char*>(payload), count);
+            return;
+        }
+        for (uint32_t pos = 0; pos < count; ) {
+            const uint8_t lead = payload[pos];
+            if (lead < 0x80u) {
+                out += static_cast<char>(lead);
+                ++pos;
+                continue;
+            }
+            appendUTF8CodePoint(out, decodeCodepoint(payload + pos));
+            pos += utf8SeqLen(lead);
+        }
+    }
+
+    void ProtoString::toUTF8String(ProtoContext* context, std::string& out) const {
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        out.clear();
+        if (isInlineString(self)) {
+            // The bytes live in the tagged pointer.  Up to 3.3.0 they went
+            // through a freshly allocated leaf (getRoot); a zero-filled
+            // payload of the same size gives the same output without it.
+            uint8_t payload[StringLeafNode::MAX_PAYLOAD] = {};
+            const proto_ulong n = inlineStringByteCount(self);
+            for (proto_ulong i = 0; i < n; ++i) payload[i] = inlineStringByte(self, i);
+            appendLeafUTF8(out, payload, static_cast<uint32_t>(n));
+            return;
+        }
+        const ProtoObject* root = heapStringRoot(self);
+        if (!root) return;
+        out.reserve(StringInternalNode::byteCount(root));  // exact for well-formed text
+        // Left-to-right walk over the rope's leaves, one block per leaf.  An
+        // AVL rope of 2^32 characters is under 50 levels deep; a node of any
+        // other kind (none is built today) is converted by the iterator, which
+        // defines the output.
+        constexpr int MAX_DEPTH = 64;
+        const ProtoObject* stack[MAX_DEPTH];
+        int top = -1;
+        stack[++top] = root;
+        while (top >= 0) {
+            const ProtoObject* node = stack[top--];
+            if (!node) continue;
+            if (StringLeafNode::isStringLeafNode(node)) {
+                const StringLeafNode* leaf = StringLeafNode::fromObject(node);
+                appendLeafUTF8(out, leaf->utf8_payload, leaf->byte_count);
+                continue;
+            }
+            if (StringInternalNode::isStringInternalNode(node) && top + 2 < MAX_DEPTH) {
+                const StringInternalNode* in = StringInternalNode::fromObject(node);
+                stack[++top] = in->right;   // below the left child: left comes out first
+                stack[++top] = in->left;
+                continue;
+            }
+            // Deeper than any balanced rope, or a node of another kind: the
+            // iterator converts this subtree, in order.
+            RopeCharacterIterator it(context, node);
+            while (it.hasNext(context)) appendUTF8CodePoint(out, it.next());
+        }
+    }
+
+    const ProtoString* ProtoString::multiply(ProtoContext* context, const ProtoObject* count) const {
+        if (!count->isInteger(context)) return nullptr;
+        long long n = count->asLong(context);
+        if (n <= 0) return ProtoString::fromUTF8(context, "");
+        if (n == 1) return const_cast<ProtoString*>(this);
+
+        // GC critical section: `result` accumulates rope-concat nodes
+        // across the loop, reachable only via this C++ local until
+        // wrapRoot.
+        ProtoContext::CriticalSection cs(context);
+        auto* self = reinterpret_cast<const ProtoObject*>(this);
+        const ProtoObject* root = getRoot(context, self);
+        const ProtoObject* result = root;
+        for (long long i = 1; i < n; ++i) {
+            result = strConcat(context, result, root);
+        }
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, result));
+    }
+
+    //=========================================================================
+    // String Interning Implementation
+    //=========================================================================
+} // namespace proto
+#include <unordered_set>
+
+namespace proto {
+    // The content-keyed intern map was retired: symbols live in the
+    // SymbolTable and runtime strings are not deduplicated (see wrapRoot).
+    // ProtoSpace keeps the field, held null, so its layout does not change.
+    void initStringInternMap(ProtoSpace* space) {
+        space->stringInternMap = nullptr;
+    }
+
+    void freeStringInternMap(ProtoSpace* space) {
+        space->stringInternMap = nullptr;
+    }
+    const ProtoObject* ProtoString::modulo(ProtoContext* context, const ProtoObject* other) const {
+        // TODO: Implement string formatting (%)
+        // For now, return PROTO_NONE to avoid the "Objects are not integer types for modulo" crash.
+        return PROTO_NONE;
+    }
+
+    // ProtoString / ProtoStringIterator external API trampolines (from public API)
+    const ProtoString* ProtoString::create(ProtoContext* context, const ProtoList* list) {
+        if (!list) return nullptr;
+        const proto_ulong size = list->getSize(context);
+
+        // Collect codepoints from the list.
+        std::string utf8;
+
+        for (proto_ulong i = 0; i < size; ++i) {
+            const ProtoObject* charObj = list->getAt(context, static_cast<int>(i));
+            unsigned int cp = 0;
+            ProtoObjectPointer pa{}; pa.oid = charObj;
+            if (pa.op.pointer_tag == POINTER_TAG_EMBEDDED_VALUE && pa.op.embedded_type == EMBEDDED_TYPE_UNICODE_CHAR) {
+                cp = static_cast<unsigned int>(pa.unicodeChar.unicodeValue & 0x1FFFFFu);
+            } else if (charObj && charObj->isInteger(context)) {
+                cp = static_cast<unsigned int>(charObj->asLong(context) & 0x1FFFFFu);
+            } else if (charObj && charObj->isString(context)) {
+                RopeCharacterIterator it(context, charObj);
+                cp = it.next();
+            }
+            appendUTF8CodePoint(utf8, cp);
+        }
+
+        if (utf8.size() <= INLINE_STRING_MAX_BYTES) {
+            return reinterpret_cast<const ProtoString*>(createInlineStringUTF8(
+                context, reinterpret_cast<const uint8_t*>(utf8.data()),
+                static_cast<uint8_t>(utf8.size())));
+        }
+
+        // GC critical section: buildAVL builds an AVL of
+        // StringInternalNode + StringLeafNode cells that are reachable
+        // only through C++ locals until the string handle is returned.
+        ProtoContext::CriticalSection cs(context);
+        const ProtoObject* root = buildAVL(
+            context,
+            reinterpret_cast<const uint8_t*>(utf8.data()),
+            utf8.size());
+
+        // No interning — see wrapRoot for the rationale.
+        return reinterpret_cast<const ProtoString*>(heapStringFromRoot(root));
+    }
+
+    const ProtoString* ProtoString::fromUTF8String(ProtoContext* context, const char* str) {
+        // Deprecated: delegates to fromUTF8.
+        return ProtoString::fromUTF8(context, str);
+    }
+    /**
+     * The canonical symbol for the UTF-8 spelling `bytes[0, len)`.
+     *
+     * Every step is length-based: an embedded NUL byte is an ordinary
+     * one-byte code point (U+0000), so "a\0b" is a three-code-point symbol
+     * distinct from "a".  Both createSymbol overloads funnel through here.
+     */
+    static const ProtoString* createSymbolFromUTF8Bytes(ProtoContext* ctx,
+                                                        const uint8_t* bytes,
+                                                        size_t len) {
+        // Malformed input has the canonical form of the string fromUTF8
+        // builds from it, which normalises the bytes; intern that string.
+        if (wellFormedUTF8Prefix(bytes, len) != len) {
+            ProtoContext::CriticalSection cs(ctx);
+            const ProtoObject* normalised = buildStringFromUTF8Bytes(ctx, bytes, len);
+            return reinterpret_cast<const ProtoString*>(
+                ctx->space->symbolTable->intern(ctx, normalised));
+        }
+
+        // A spelling of at most INLINE_STRING_MAX_BYTES bytes, ASCII or not,
+        // is canonical as an inline string: equal by pointer without the
+        // SymbolTable.
+        if (len <= INLINE_STRING_MAX_BYTES) {
+            return reinterpret_cast<const ProtoString*>(
+                createInlineStringUTF8(ctx, bytes, static_cast<uint8_t>(len)));
+        }
+
+        // One perennial copy per new spelling, none for an interned one
+        // (SymbolTable::internUTF8).  The copy is built with a NULL
+        // ProtoContext: its cells come from posix_memalign, outside every
+        // freelist and young generation, so no GC cycle can reclaim it while
+        // it is held only by a C++ local before the table records it.
+        const ProtoObject* sym = ctx->space->symbolTable->internUTF8(ctx, bytes, len);
+        return reinterpret_cast<const ProtoString*>(sym);
+    }
+
+    const ProtoString* ProtoString::createSymbol(ProtoContext* ctx, const char* utf8) {
+        if (!utf8) utf8 = "";
+        return createSymbolFromUTF8Bytes(
+            ctx, reinterpret_cast<const uint8_t*>(utf8), std::strlen(utf8));
+    }
+
+    const ProtoString* ProtoString::createSymbol(ProtoContext* ctx, const std::string& s) {
+        // Length-aware: the std::string may hold embedded NUL bytes, which a
+        // c_str() round trip would silently truncate.
+        return createSymbolFromUTF8Bytes(
+            ctx, reinterpret_cast<const uint8_t*>(s.data()), s.size());
+    }
+
+    proto_ulong ProtoString::getHash(ProtoContext* context) const { return getProtoStringHash(context, reinterpret_cast<const ProtoObject*>(this)); }
+    const Cell* ProtoString::asCell(ProtoContext* context) const { return ProtoObject::asCellPointer(heapStringRoot(reinterpret_cast<const ProtoObject*>(this))); }
+    const ProtoString* ProtoString::appendLast(ProtoContext* context, const ProtoString* other) const {
+        auto* self     = reinterpret_cast<const ProtoObject*>(this);
+        auto* otherObj = reinterpret_cast<const ProtoObject*>(other);
+        const ProtoObject* root = strConcat(context,
+                                             getRoot(context, self),
+                                             getRoot(context, otherObj));
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, root));
+    }
+
+    const ProtoString* ProtoString::appendFirst(ProtoContext* context, const ProtoString* other) const {
+        auto* self     = reinterpret_cast<const ProtoObject*>(this);
+        auto* otherObj = reinterpret_cast<const ProtoObject*>(other);
+        const ProtoObject* root = strConcat(context,
+                                             getRoot(context, otherObj),
+                                             getRoot(context, self));
+        return reinterpret_cast<const ProtoString*>(wrapRoot(context, root));
+    }
+
+    int ProtoStringIterator::hasNext(ProtoContext* context) const { return toImpl<const ProtoStringIteratorImplementation>(this)->implHasNext(context); }
+    const ProtoObject* ProtoStringIterator::next(ProtoContext* context) { return toImpl<ProtoStringIteratorImplementation>(this)->implNext(context); }
+    const ProtoStringIterator* ProtoStringIterator::advance(ProtoContext* context) { return toImpl<ProtoStringIteratorImplementation>(this)->implAdvance(context)->asProtoStringIterator(context); }
+    const ProtoObject* ProtoStringIterator::asObject(ProtoContext* context) const { return toImpl<const ProtoStringIteratorImplementation>(this)->implAsObject(context); }
+
+    // =========================================================================
+    // StringInternalNode
+    // =========================================================================
+
+    StringInternalNode::StringInternalNode(ProtoContext* ctx,
+                                           const ProtoObject* l,
+                                           const ProtoObject* r)
+        : Cell(ctx)
+        , node_kind(STRING_NODE_INTERNAL)
+        , height(static_cast<uint8_t>(1 + std::max(nodeHeight(l), nodeHeight(r))))
+        , _pad(0)
+        , total_chars(charCount(l) + charCount(r))
+        , left(l)
+        , right(r)
+        , left_chars(charCount(l))
+        , total_bytes(byteCount(l) + byteCount(r))
+        , subtree_hash(hashCombine(subtreeHash(l), subtreeHash(r)))
+        , _pad_tail(0)
+    {}
+
+    int StringInternalNode::nodeHeight(const ProtoObject* n) {
+        if (!n) return 0;
+        if (StringLeafNode::isStringLeafNode(n)) return 0;   // leaves have height 0
+        if (isStringInternalNode(n))
+            return static_cast<int>(fromObject(n)->height);
+        return 0;
+    }
+
+    int StringInternalNode::balance(const ProtoObject* n) {
+        if (!n || !isStringInternalNode(n)) return 0;
+        const auto* node = fromObject(n);
+        return nodeHeight(node->left) - nodeHeight(node->right);
+    }
+
+    uint64_t StringInternalNode::subtreeHash(const ProtoObject* n) {
+        if (!n) return 0;
+        if (StringLeafNode::isStringLeafNode(n))
+            return StringLeafNode::fromObject(n)->content_hash;
+        if (isStringInternalNode(n))
+            return fromObject(n)->subtree_hash;
+        return 0;
+    }
+
+    uint32_t StringInternalNode::charCount(const ProtoObject* n) {
+        if (!n) return 0;
+        if (StringLeafNode::isStringLeafNode(n))
+            return StringLeafNode::fromObject(n)->char_count;
+        if (isStringInternalNode(n))
+            return fromObject(n)->total_chars;
+        return 0;
+    }
+
+    uint32_t StringInternalNode::byteCount(const ProtoObject* n) {
+        if (!n) return 0;
+        if (StringLeafNode::isStringLeafNode(n))
+            return StringLeafNode::fromObject(n)->byte_count;
+        if (isStringInternalNode(n))
+            return fromObject(n)->total_bytes;
+        return 0;
+    }
+
+    const ProtoObject* StringInternalNode::asObject() const {
+        ProtoObjectPointer pa{};
+        pa.stringInternalNode = this;
+        pa.op.pointer_tag = POINTER_TAG_STRING_INTERNAL_NODE;
+        return pa.oid;
+    }
+
+    const StringInternalNode* StringInternalNode::fromObject(const ProtoObject* obj) {
+        return toImpl<const StringInternalNode>(obj);
+    }
+
+    bool StringInternalNode::isStringInternalNode(const ProtoObject* obj) {
+        if (!obj) return false;
+        ProtoObjectPointer pa{}; pa.oid = obj;
+        return pa.op.pointer_tag == POINTER_TAG_STRING_INTERNAL_NODE;
+    }
+
+    const ProtoObject* StringInternalNode::implAsObject(ProtoContext* /*context*/) const {
+        return asObject();
+    }
+
+    void StringInternalNode::processReferences(ProtoContext* context, void* self,
+                                               void (*method)(ProtoContext*, void*, const Cell*)) const {
+        if (const Cell* c = ProtoObject::asCellPointer(left))
+            method(context, self, c);
+        if (const Cell* c = ProtoObject::asCellPointer(right))
+            method(context, self, c);
+    }
+
+    // =========================================================================
+    // AVL primitives
+    // =========================================================================
+
+    static const ProtoObject* makeInternal(ProtoContext* ctx,
+                                            const ProtoObject* l,
+                                            const ProtoObject* r) {
+        return (new(ctx) StringInternalNode(ctx, l, r))->asObject();
+    }
+
+    static const ProtoObject* rotateRight(ProtoContext* ctx, const ProtoObject* y) {
+        const auto* yn = StringInternalNode::fromObject(y);
+        assert(StringInternalNode::isStringInternalNode(yn->left) && "rotateRight: left child must be InternalNode");
+        const auto* xn = StringInternalNode::fromObject(yn->left);
+        const ProtoObject* new_y = makeInternal(ctx, xn->right, yn->right);
+        return makeInternal(ctx, xn->left, new_y);
+    }
+
+    static const ProtoObject* rotateLeft(ProtoContext* ctx, const ProtoObject* x) {
+        const auto* xn = StringInternalNode::fromObject(x);
+        assert(StringInternalNode::isStringInternalNode(xn->right) && "rotateLeft: right child must be InternalNode");
+        const auto* yn = StringInternalNode::fromObject(xn->right);
+        const ProtoObject* new_x = makeInternal(ctx, xn->left, yn->left);
+        return makeInternal(ctx, new_x, yn->right);
+    }
+
+    static const ProtoObject* avlRebalance(ProtoContext* ctx, const ProtoObject* node) {
+        if (!StringInternalNode::isStringInternalNode(node)) return node;
+        const int bal = StringInternalNode::balance(node);
+        const auto* n = StringInternalNode::fromObject(node);
+
+        if (bal > 1) {
+            if (StringInternalNode::balance(n->left) >= 0)
+                return rotateRight(ctx, node);                               // LL case
+            const ProtoObject* new_left = rotateLeft(ctx, n->left);
+            return rotateRight(ctx, makeInternal(ctx, new_left, n->right));  // LR case
+        }
+        if (bal < -1) {
+            if (StringInternalNode::balance(n->right) <= 0)
+                return rotateLeft(ctx, node);                                // RR case
+            const ProtoObject* new_right = rotateRight(ctx, n->right);
+            return rotateLeft(ctx, makeInternal(ctx, n->left, new_right));   // RL case
+        }
+        return node;
+    }
+
+    const ProtoObject* strConcat(ProtoContext* ctx,
+                                  const ProtoObject* a,
+                                  const ProtoObject* b) {
+        if (!a) return b;
+        if (!b) return a;
+
+        const int ha = StringInternalNode::nodeHeight(a);
+        const int hb = StringInternalNode::nodeHeight(b);
+
+        if (std::abs(ha - hb) <= 1)
+            return makeInternal(ctx, a, b);
+
+        if (ha > hb + 1) {
+            const auto* an = StringInternalNode::fromObject(a);
+            const ProtoObject* new_right = strConcat(ctx, an->right, b);
+            return avlRebalance(ctx, makeInternal(ctx, an->left, new_right));
+        } else {
+            const auto* bn = StringInternalNode::fromObject(b);
+            const ProtoObject* new_left = strConcat(ctx, a, bn->left);
+            return avlRebalance(ctx, makeInternal(ctx, new_left, bn->right));
+        }
+    }
+
+    // ===== AVL split primitive ================================================
+
+    static SplitResult splitLeaf(ProtoContext* ctx,
+                                  const StringLeafNode* leaf,
+                                  uint32_t char_index) {
+        assert(char_index <= static_cast<uint32_t>(leaf->char_count) && "splitLeaf: char_index out of range");
+        uint32_t byte_split = leaf->charToByteOffset(char_index);
+
+        const StringLeafNode* l = (byte_split > 0)
+            ? new(ctx) StringLeafNode(ctx, leaf->utf8_payload,
+                                       static_cast<uint8_t>(byte_split),
+                                       static_cast<uint16_t>(char_index), /*partial=*/true)
+            : nullptr;
+
+        uint8_t right_bytes = leaf->byte_count - static_cast<uint8_t>(byte_split);
+        const StringLeafNode* r = (right_bytes > 0)
+            ? new(ctx) StringLeafNode(ctx, leaf->utf8_payload + byte_split, right_bytes,
+                                       static_cast<uint16_t>(leaf->char_count - char_index), /*partial=*/true)
+            : nullptr;
+
+        return { l ? l->asObject() : nullptr, r ? r->asObject() : nullptr };
+    }
+
+    SplitResult strSplit(ProtoContext* ctx,
+                         const ProtoObject* node,
+                         uint32_t char_index) {
+        if (!node)                                              return {nullptr, nullptr};
+        uint32_t total = StringInternalNode::charCount(node);
+        if (char_index == 0)                                   return {nullptr, node};
+        if (char_index >= total)                               return {node, nullptr};
+
+        if (StringLeafNode::isStringLeafNode(node))
+            return splitLeaf(ctx, StringLeafNode::fromObject(node), char_index);
+
+        const auto* n = StringInternalNode::fromObject(node);
+        if (char_index <= n->left_chars) {
+            auto [ll, lr] = strSplit(ctx, n->left, char_index);
+            return { ll, strConcat(ctx, lr, n->right) };
+        } else {
+            auto [rl, rr] = strSplit(ctx, n->right, char_index - n->left_chars);
+            return { strConcat(ctx, n->left, rl), rr };
+        }
+    }
+
+    void strCharAt(const ProtoObject* node, uint32_t index, uint32_t* out) {
+        while (StringInternalNode::isStringInternalNode(node)) {
+            const auto* n = StringInternalNode::fromObject(node);
+            if (index < n->left_chars) {
+                node = n->left;
+            } else {
+                index -= n->left_chars;
+                node = n->right;
+            }
+        }
+        if (StringLeafNode::isStringLeafNode(node)) {
+            const auto* leaf = StringLeafNode::fromObject(node);
+            uint32_t byte_pos = leaf->charToByteOffset(index);
+            *out = leaf->codepointAt(byte_pos);
+        } else {
+            *out = 0;
+        }
+    }
+
+    // =========================================================================
+    // Public API additions (Task 13)
+    // =========================================================================
+
+    const ProtoString* ProtoString::fromUTF8(ProtoContext* context,
+                                              const char* zeroTerminatedUtf8) {
+        const ProtoObject* o = context->fromUTF8String(zeroTerminatedUtf8);
+        if (!o || o == PROTO_NONE) return nullptr;
+
+        ProtoObjectPointer pa{};
+        pa.oid = o;
+        if (pa.op.pointer_tag == POINTER_TAG_STRING ||
+            (pa.op.pointer_tag == POINTER_TAG_EMBEDDED_VALUE &&
+             pa.op.embedded_type == EMBEDDED_TYPE_INLINE_STRING)) {
+            return reinterpret_cast<const ProtoString*>(o);
+        }
+        return o->asString(context);
+    }
+
+    const ProtoString* ProtoString::fromStdString(ProtoContext* context,
+                                                   const std::string& s) {
+        // Length-aware since 3.5.1: through 3.5.0 this forwarded s.c_str()
+        // and stopped at the first NUL.  The result is always a string.
+        return reinterpret_cast<const ProtoString*>(context->fromUTF8String(s));
+    }
+
+    std::string ProtoString::toStdString(ProtoContext* context) const {
+        std::string out;
+        toUTF8String(context, out);
+        return out;
+    }
+
+    const ProtoString* ProtoString::fromUTF8Buffer(ProtoContext* context,
+                                                    const uint8_t* buf,
+                                                    size_t len,
+                                                    const uint8_t* pending,
+                                                    uint8_t pending_count,
+                                                    uint8_t* out_remainder,
+                                                    uint8_t* out_remainder_count) {
+        // Build the combined byte stream: pending bytes from previous call + new buffer.
+        // Walk it to find the last complete codepoint boundary.
+        std::vector<uint8_t> combined;
+        combined.reserve(pending_count + len);
+        if (pending_count)
+            combined.insert(combined.end(), pending, pending + pending_count);
+        combined.insert(combined.end(), buf, buf + len);
+
+        // Find the last complete UTF-8 boundary in the combined stream by
+        // walking backwards from the end to skip trailing continuation bytes,
+        // then verifying the lead byte introduces a fully-present sequence.
+        size_t comb_len = combined.size();
+        size_t valid_end = comb_len;
+        while (valid_end > 0 && (combined[valid_end - 1] & 0xC0u) == 0x80u)
+            --valid_end;
+
+        if (valid_end > 0) {
+            uint8_t lead = combined[valid_end - 1];
+            int expected;
+            if (lead < 0x80u)       expected = 1;  // single-byte ASCII
+            else if (lead < 0xE0u)  expected = 2;  // 2-byte lead (0xC0..0xDF)
+            else if (lead < 0xF0u)  expected = 3;  // 3-byte lead (0xE0..0xEF)
+            else                    expected = 4;  // 4-byte lead (0xF0..0xF7)
+            // Number of bytes available starting at the lead byte position.
+            int have = static_cast<int>(comb_len) - static_cast<int>(valid_end - 1);
+            if (have < expected) {
+                // Incomplete sequence: exclude the lead byte from the valid range.
+                --valid_end;
+            } else {
+                // Complete sequence: advance valid_end to just past the sequence.
+                valid_end = (valid_end - 1) + static_cast<size_t>(expected);
+            }
+        }
+
+        // Split: full decoded portion and incomplete trailing bytes.
+        std::vector<uint8_t> full(combined.begin(), combined.begin() + valid_end);
+
+        // All bytes in combined[valid_end..comb_len) originate from buf.
+        size_t remainder_in_buf = comb_len - valid_end;
+        *out_remainder_count = static_cast<uint8_t>(remainder_in_buf);
+        if (remainder_in_buf)
+            std::memcpy(out_remainder, buf + (len - remainder_in_buf), remainder_in_buf);
+
+        if (full.empty())
+            return reinterpret_cast<const ProtoString*>(
+                createInlineStringUTF8(context, nullptr, 0));
+        if (full.size() <= INLINE_STRING_MAX_BYTES)
+            return reinterpret_cast<const ProtoString*>(
+                createInlineStringUTF8(context, full.data(),
+                                       static_cast<uint8_t>(full.size())));
+        return reinterpret_cast<const ProtoString*>(
+            heapStringFromRoot(buildAVL(context, full.data(), full.size())));
+    }
+
+    const ProtoString* ProtoString::fromCodepointTuple(ProtoContext* context,
+                                                        const ProtoTuple* tuple) {
+        proto_ulong sz = tuple->getSize(context);
+        std::string utf8;
+        utf8.reserve(sz * 3);
+        for (proto_ulong i = 0; i < sz; ++i) {
+            const ProtoObject* ch = tuple->getAt(context, static_cast<int>(i));
+            ProtoObjectPointer pa{};
+            pa.oid = ch;
+            uint32_t cp = static_cast<uint32_t>(pa.unicodeChar.unicodeValue);
+            if (cp < 0x80u) {
+                utf8 += static_cast<char>(cp);
+            } else if (cp < 0x800u) {
+                utf8 += static_cast<char>(0xC0u | (cp >> 6u));
+                utf8 += static_cast<char>(0x80u | (cp & 0x3Fu));
+            } else if (cp < 0x10000u) {
+                utf8 += static_cast<char>(0xE0u | (cp >> 12u));
+                utf8 += static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+                utf8 += static_cast<char>(0x80u | (cp & 0x3Fu));
+            } else {
+                utf8 += static_cast<char>(0xF0u | (cp >> 18u));
+                utf8 += static_cast<char>(0x80u | ((cp >> 12u) & 0x3Fu));
+                utf8 += static_cast<char>(0x80u | ((cp >> 6u) & 0x3Fu));
+                utf8 += static_cast<char>(0x80u | (cp & 0x3Fu));
+            }
+        }
+        // Length-aware: a U+0000 element encodes as a NUL byte, which a
+        // c_str() round trip would have taken for the end of the text.
+        return reinterpret_cast<const ProtoString*>(context->fromUTF8String(utf8));
+    }
+
+}

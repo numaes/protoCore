@@ -59,7 +59,7 @@ Every mutable in protoCore is identified by an integer `mutable_ref`.
 Mutation is implemented by a CAS on `space->mutableRoot[mutable_ref %
 MUTABLE_ROOT_SHARDS].root`, swapping the AVL `SparseList` that maps each
 `mutable_ref` in that shard to its current immutable value.  See
-`core/ProtoObject.cpp` `setAttribute` / `setAttributeIfEqual` (~11 sites)
+`core/object/ProtoObject.cpp` `setAttribute` / `setAttributeIfEqual` (~11 sites)
 for the runtime CAS discipline.
 
 This design is **the** architectural pivot that allows concurrent mark
@@ -150,7 +150,7 @@ own context does the work (`gcFinalizedMutableRefs`).
 ## The GC Cycle
 
 The GC runs in a dedicated background thread (`gcThreadLoop` in
-`core/ProtoSpace.cpp`) and follows these phases:
+`core/space/ProtoSpace.cpp`) and follows these phases:
 
 ### Phase 1 — Stop The World
 - Sets the `stwFlag` to `true`.
@@ -381,7 +381,7 @@ of young cells.
 ### Mark work list
 
 The mark phase keeps two structures outside the cell heap
-(`core/MarkStack.h`), both owned by the collector thread.  Until 2.14.6
+(`core/gc/MarkStack.h`), both owned by the collector thread.  Until 2.14.6
 neither was bounded.
 
 **Shading.**  A cell is *shaded* when the marker reaches it: if it is not
@@ -549,7 +549,7 @@ the whole trace from the sources and `trace` the overflow rescans; compare
     space's sweep sweeps alone and never waits for the pool, so the pool adds
     no wait between collectors.
 - The sweep's code is `sweepSegments`, `SweeperLocal`, `claimRun` and
-  `sweepCycle` in `core/Sweep.cpp`.
+  `sweepCycle` in `core/gc/Sweep.cpp`.
 - New dirty segments pushed by workers after Phase 2's exchange are
   ignored this cycle and processed in the next.
 - Finalizers follow the finalizer contract (§ 7 above).  The only finalizer
@@ -779,7 +779,7 @@ from the discipline but a different way of earning the same property: see
 
 ### Lock-free queues without barriers
 
-`ProtoMPSCQueue` (protoCore 2.1.0, `core/ProtoMPSCQueue.cpp`, spec
+`ProtoMPSCQueue` (protoCore 2.1.0, `core/concurrent/ProtoMPSCQueue.cpp`, spec
 `protoScala/docs/platform/PMQ-SPEC.md`) is the first protoCore type whose
 cell holds state that changes after publication without going through
 `mutableRoot[]`.  It is allowed to, because it does not ask the collector
@@ -840,7 +840,7 @@ heap dumper or diagnostic that called it would drop untraced chains.
 
 ### Lazy objects without barriers
 
-`ProtoObject::newLazyChild` (protoCore 3.1.0, `core/ProtoLazyObject.cpp`,
+`ProtoObject::newLazyChild` (protoCore 3.1.0, `core/object/ProtoLazyObject.cpp`,
 `ProtoLazyObjectCell` in `headers/proto_internal.h`) is the second type whose
 cell changes after publication outside `mutableRoot[]`.  A lazy object holds
 a `producer`, written once at construction, a `value`, written once at
@@ -875,7 +875,7 @@ this space's pause does not stop.
 construction, it can reach the lazy object itself (a self-referential lazy
 sequence).  Such a loop is an ordinary immutable cycle, which the tracing
 collector frees once unreachable; `ProtoSpace::findMutableCycles` does not
-report it (core/MutableCycles.cpp).
+report it (core/gc/MutableCycles.cpp).
 
 ## Several spaces in one process
 
@@ -975,7 +975,7 @@ Full design and limitations: [GLOBAL_MUTABLE_TABLE.md](GLOBAL_MUTABLE_TABLE.md).
   "Adaptive heap controller" below).  Without either (the default), a
   cycle starts when `ProtoSpace::triggerGC()` is called and fewer than 20%
   of the heap's cells are free; the comment on the GC trigger sources in
-  `core/ProtoSpace.cpp` lists every path.
+  `core/space/ProtoSpace.cpp` lists every path.
 - **Concurrent Allocation**: threads can continue to allocate memory from
   the OS (growing the heap) even if a GC cycle is currently running.
   This ensures that a high allocation rate does not stall the entire
@@ -1016,7 +1016,7 @@ Full design and limitations: [GLOBAL_MUTABLE_TABLE.md](GLOBAL_MUTABLE_TABLE.md).
   `min(headroom, r × C × 1.25)`, *r* and *C* being the larger of the last
   two cycles' values.  The cycle then runs behind the mutators instead of
   starting when they are out of cells.  Before the first cycle the runway is
-  0, the earlier behaviour.  `pacing::runway` in `core/AdaptiveHeap.cpp` is
+  0, the earlier behaviour.  `pacing::runway` in `core/gc/AdaptiveHeap.cpp` is
   the pure function; `PROTOCORE_GC_PACING=0` turns pacing and the early
   wake below off (design: docs/specs/2026-10-03-collector-throughput-design.md
   § 4.3).  Pacing roughly doubles the cycles of a run whose runway is half
@@ -1048,12 +1048,12 @@ Full design and limitations: [GLOBAL_MUTABLE_TABLE.md](GLOBAL_MUTABLE_TABLE.md).
   with the surplus published as free chunks.  Without a limit the sizes and
   the code path are unchanged.  A smaller batch means more refills, each
   taking `globalMutex`; the constants are `kLimitBatchFraction` and
-  `kMinLimitedBatchCells` in `core/ProtoSpace.cpp`.
+  `kMinLimitedBatchCells` in `core/space/ProtoSpace.cpp`.
 
 ### OS allocation cap (16 MiB)
 
 Each request to the OS in `getFreeCells` is capped at **16 MiB** per call
-(`kMaxBytesPerOSAllocation` in `core/ProtoSpace.cpp`).  The number of
+(`kMaxBytesPerOSAllocation` in `core/space/ProtoSpace.cpp`).  The number of
 blocks requested is computed from `blocksPerAllocation` and the current
 policy (single-threaded vs multi-threaded batch size), then clamped so
 that `blocksToAllocate * sizeof(BigCell)` does not exceed 16 MiB.  This
@@ -1064,8 +1064,8 @@ long critical sections when chaining cells under the global lock.
 
 Since 2.10.0.  Design and decisions:
 [specs/2026-10-02-adaptive-heap-controller-design.md](specs/2026-10-02-adaptive-heap-controller-design.md).
-Code: `core/AdaptiveHeap.h`, `core/AdaptiveHeap.cpp`, and the hooks in
-`core/ProtoSpace.cpp` and `ProtoContext::heapLimitCheckpoint`.
+Code: `core/gc/AdaptiveHeap.h`, `core/gc/AdaptiveHeap.cpp`, and the hooks in
+`core/space/ProtoSpace.cpp` and `ProtoContext::heapLimitCheckpoint`.
 
 A fixed limit is a guess about the program's working set: too tight gives
 collection storms or a false out-of-memory, too loose lets a small program
@@ -1737,7 +1737,7 @@ guarantee:
 2. **Latency benchmark harness** — measure the actual STW window
    distribution under representative workloads with
    `PROTOCORE_GC_PROFILE=1` (the per-cycle instrumentation already
-   exists in `core/ProtoSpace.cpp`).  Convert the table above's
+   exists in `core/space/ProtoSpace.cpp`).  Convert the table above's
    estimates into measured p50/p99/p999 figures.
 
 Neither is required for correctness; both would let the project make
@@ -1771,7 +1771,7 @@ operates under.
   per-thread caches and the `std::thread` object went the same way.
 
   The release now happens in `thread_main`'s tail on the exiting thread itself
-  (`releaseExitingThread`, `core/Thread.cpp`), in this order: destroy the root
+  (`releaseExitingThread`, `core/space/Thread.cpp`), in this order: destroy the root
   `ProtoContext` — which is what submits the young generation — then free the
   two caches, then hand the unused batch back with `returnUnusedCellBatch`.
   The `std::thread` object is released by `ProtoThread::join`, the only place

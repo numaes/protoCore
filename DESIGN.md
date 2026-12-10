@@ -31,8 +31,8 @@ The code base follows these rules:
     *   Internal implementation methods that are part of the public API's implementation are prefixed with `impl` (e.g., `myListImpl->implGetSize(context)`).
 
 4.  **File Structure**:
-    *   The implementation for a public class `ProtoFoo` and its internal counterpart `ProtoFooImplementation` normally resides in `core/ProtoFoo.cpp` (some files group related code, such as `core/Thread.cpp`).
-    *   Internal class definitions belong in `headers/proto_internal.h`; the module system keeps its internal declarations in `core/ModuleCache.h` and `core/ModuleProvider.h`.
+    *   The implementation for a public class `ProtoFoo` and its internal counterpart `ProtoFooImplementation` normally resides in `core/ProtoFoo.cpp` (some files group related code, such as `core/space/Thread.cpp`).
+    *   Internal class definitions belong in `headers/proto_internal.h`; the module system keeps its internal declarations in `core/module/ModuleCache.h` and `core/module/ModuleProvider.h`.
     *   All public API class declarations **must** be in `headers/protoCore.h`.
 
 ---

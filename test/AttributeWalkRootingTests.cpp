@@ -11,7 +11,7 @@
 // supersedes the state being walked, nothing in the object graph reaches it,
 // and a collection run from the callback would free the tree under the walk.
 // The walk pins the state in a root set of the space for its duration
-// (core/ProtoObject.cpp, WalkPin).
+// (core/object/ProtoObject.cpp, WalkPin).
 //
 // Probes: every attribute value of the walked state is an external pointer
 // with a counting finalizer, and after the state is superseded nothing but

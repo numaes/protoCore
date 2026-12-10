@@ -17,7 +17,7 @@ The collector does not move cells, so a cell keeps its address until it is recla
 
 ## When a Cycle Starts
 
-The GC thread sleeps until a cycle is requested. According to the trigger sources documented in `core/ProtoSpace.cpp`, a cycle is requested:
+The GC thread sleeps until a cycle is requested. According to the trigger sources documented in `core/space/ProtoSpace.cpp`, a cycle is requested:
 
 - when `ProtoSpace::triggerGC()` is called and fewer than 20% of the heap's cells are free;
 - when a heap limit is configured with `ProtoSpace::setHeapLimits` and an allocating thread must wait for memory to be reclaimed.

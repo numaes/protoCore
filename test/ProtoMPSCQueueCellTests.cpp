@@ -62,7 +62,7 @@ TEST(MPSCQueueCell, EmptyQueueReportsNoReference) {
     EXPECT_TRUE(c.refs.empty());
 }
 
-// The order is load-bearing (see the proof in core/ProtoMPSCQueue.cpp):
+// The order is load-bearing (see the proof in core/concurrent/ProtoMPSCQueue.cpp):
 // `head` must be reported before `retained`.
 TEST(MPSCQueueCell, ReportsHeadBeforeRetained) {
     ProtoSpace space;

@@ -15,7 +15,7 @@ namespace proto {
      * @brief Lock-free multi-producer / single-consumer queue cell.
      *
      * Specification: protoScala/docs/platform/PMQ-SPEC.md.  The GC
-     * correctness argument lives in core/ProtoMPSCQueue.cpp; read it
+     * correctness argument lives in core/concurrent/ProtoMPSCQueue.cpp; read it
      * before touching any of the three fields below.
      *
      * This is the first protoCore cell with state that changes after

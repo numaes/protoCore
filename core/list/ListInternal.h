@@ -288,7 +288,7 @@ namespace proto {
     //   * the bytes at the offsets of ProtoListImplementation::height and
     //     ::isEmpty are 0 here; a non-empty AVL node has height >= 1 and an
     //     empty one has isEmpty set, so those two bytes tell the forms apart
-    //     without a virtual call (listIsRrb in core/ProtoList.cpp).
+    //     without a virtual call (listIsRrb in core/list/ProtoList.cpp).
     class ProtoListRrbImplementation final : public Cell {
     public:
         const uintptr_t tree;                 // 0 while every element is in the tail

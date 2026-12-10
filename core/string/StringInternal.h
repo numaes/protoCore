@@ -43,7 +43,7 @@ namespace proto {
 
     // ---- SymbolTable ----------------------------------------------------------
     // The process-wide string interning table: a lock-free, write-once hash
-    // trie (core/SymbolTable.cpp).
+    // trie (core/string/SymbolTable.cpp).
     //
     // Every interned string (symbol) is PERENNIAL: its Cells are allocated with
     // a null ProtoContext, so they bypass every thread freelist and context
@@ -150,7 +150,7 @@ namespace proto {
         }
 
     private:
-        struct Key;   // what a lookup compares against (core/SymbolTable.cpp)
+        struct Key;   // what a lookup compares against (core/string/SymbolTable.cpp)
 
         uint64_t mixed(uint64_t contentHash) const;
         const ProtoObject* find(uint64_t hash, const Key& key) const;
@@ -186,7 +186,7 @@ namespace proto {
     SymbolTable& globalSymbolTable();
 
     // Attribute operations that received a non-interned name
-    // (ProtoSpace::nonInternedNameCounts; core/NonInternedNames.cpp).
+    // (ProtoSpace::nonInternedNameCounts; core/string/NonInternedNames.cpp).
     namespace nonInterned {
         enum Kind { Get, Has, HasOwn, Set, SetBulk, SetIfEqual, Remove, kKinds };
         // One relaxed increment; with PROTOCORE_NONINTERNED_NAMES set, also

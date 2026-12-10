@@ -288,7 +288,7 @@ namespace proto {
      * the process-wide GC epoch (multispace::gcEpoch) read at publication.
      *
      * Why this is safe under protoCore's concurrent mark, with no barrier
-     * (the argument core/ProtoMPSCQueue.cpp makes for the queue):
+     * (the argument core/concurrent/ProtoMPSCQueue.cpp makes for the queue):
      *
      *   * `producer` is written in the constructor and never again; `value`
      *     is written once, by the single caller whose compare-and-set moved
@@ -322,7 +322,7 @@ namespace proto {
      *     safe.
      *   * The value may reach the lazy object itself, an immutable cycle
      *     with no mutable handle: collectable, and not reported by
-     *     findMutableCycles (core/MutableCycles.cpp).
+     *     findMutableCycles (core/gc/MutableCycles.cpp).
      *   * Nothing is ever cleared: a producer the collector has freed stays
      *     as a dangling word that no accessor returns (getLazyProducer
      *     answers nullptr once Realized), and finalize does not read it.

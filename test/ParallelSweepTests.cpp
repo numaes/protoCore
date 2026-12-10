@@ -13,8 +13,8 @@
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
 #include "../headers/proto_internal.h"
-#include "../core/AdaptiveHeap.h"
-#include "../core/Sweep.h"
+#include "../core/gc/AdaptiveHeap.h"
+#include "../core/gc/Sweep.h"
 #include "SanitizerSupport.h"
 
 #include <algorithm>

@@ -1,5 +1,5 @@
 // ListRrbCheck.h — structural invariants of ProtoList's RRB form
-// (core/ProtoListRrb.cpp), shared by the list tests.  An empty string means
+// (core/list/ProtoListRrb.cpp), shared by the list tests.  An empty string means
 // the list is well formed.
 #pragma once
 

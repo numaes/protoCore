@@ -5,7 +5,7 @@
 // Design: docs/specs/2026-10-02-adaptive-heap-controller-design.md, section 4.
 
 #include <gtest/gtest.h>
-#include "../core/AdaptiveHeap.h"
+#include "../core/gc/AdaptiveHeap.h"
 
 #include <algorithm>
 #include <climits>

@@ -5,7 +5,7 @@
 // notified the collector's condition variable, waking an idle collector once
 // per entry.  The entry now notifies only when a stop-the-world is raised,
 // which is the only time the collector waits for the quorum
-// (core/MultiSpace.cpp, "Leaving and rejoining the quorum").  These tests pin
+// (core/space/MultiSpace.cpp, "Leaving and rejoining the quorum").  These tests pin
 // what that must not break:
 //
 //   * no lost wakeup: a collector already waiting for the quorum is woken by

@@ -22,7 +22,7 @@ namespace proto {
     // SharedModuleCache; this table holds only the reachability.
     //
     // What this FIXES, measured before the change: SharedModuleCache is already
-    // process-global and is NOT a root (core/ModuleCache.cpp), so retention came
+    // process-global and is NOT a root (core/module/ModuleCache.cpp), so retention came
     // from getImportModuleImpl pushing the module into the CALLING space's
     // moduleRoots — once per importing space, not globally — and a prefixed
     // cross-runtime import that calls a provider directly reached neither

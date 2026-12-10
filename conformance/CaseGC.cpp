@@ -110,7 +110,7 @@ CaseResult caseYoungSubmitted(Host& host)
 //
 // Measured, not grepped.  Every TupleInterner entry is perennial: entries are
 // never removed and the collector records only a published count for them under
-// STW, dereferencing nothing (core/ProtoTuple.cpp).  So a runtime whose
+// STW, dereferencing nothing (core/list/ProtoTuple.cpp).  So a runtime whose
 // user-visible sequences are ProtoTuple has a heap that grows with every
 // sequence ever built and never shrinks -- which is exactly what this
 // measurement sees.

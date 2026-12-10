@@ -1,7 +1,7 @@
 // WideArithTests.cpp - the 64-bit digit primitives and the bignum division
 // that is built on them.
 //
-// core/WideArith.h replaced MSVC's internal std::_Unsigned128 class.  Each
+// core/numeric/WideArith.h replaced MSVC's internal std::_Unsigned128 class.  Each
 // primitive has up to three implementations (unsigned __int128, the MSVC x64
 // intrinsics, and a portable 32-bit half-digit fallback); the fast one is
 // checked on whichever platform runs this file, and the portable one on every
@@ -34,7 +34,7 @@
 
 #include <gtest/gtest.h>
 #include "../headers/proto_internal.h"
-#include "../core/WideArith.h"
+#include "../core/numeric/WideArith.h"
 
 #include <cstdint>
 #include <string>

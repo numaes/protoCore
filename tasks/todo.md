@@ -31,7 +31,7 @@ Plan:
       space, object, numeric, list, keyed, string, external, concurrent,
       module); proto_internal.h becomes an umbrella that includes them all.
       Build + ctest.
-- [ ] 2. Move the .cpp/.h files of core/ into their family directories and
+- [x] 2. Move the .cpp/.h files of core/ into their family directories and
       update CMakeLists.txt.  Build + ctest.
 - [ ] 3. Each core .cpp includes only the family headers it needs instead of
       the umbrella.  Build + ctest.
