@@ -70,7 +70,11 @@
  * cycle closed by one.
  */
 #include "../../headers/protoCore.h"
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../string/StringInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../space/SpaceInternal.h"
 
 #include <algorithm>
 #include <cstdio>

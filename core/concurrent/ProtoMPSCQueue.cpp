@@ -170,7 +170,9 @@
  * remedy has a test; do not change the gate without one.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../concurrent/ConcurrentInternal.h"
+#include "../space/SpaceInternal.h"
 
 #include <algorithm>
 #include <vector>

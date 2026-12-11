@@ -5,7 +5,10 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../gc/GcInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../space/SpaceInternal.h"
 #include "ThreadStack.h"
 #include <atomic>
 #include <chrono>

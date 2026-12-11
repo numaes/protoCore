@@ -17,7 +17,8 @@
  * process.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../string/StringInternal.h"
 
 #include <algorithm>
 #include <atomic>

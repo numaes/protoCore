@@ -1,4 +1,5 @@
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../numeric/NumericInternal.h"
 #include <stdexcept>
 #include <algorithm>
 #include <vector>

@@ -7,7 +7,9 @@
  * Specification: docs/specs/2026-10-25-linked-list-design.md.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../list/ListInternal.h"
+#include "../space/SpaceInternal.h"
 
 #include <algorithm>
 #include <vector>

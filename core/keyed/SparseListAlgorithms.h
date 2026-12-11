@@ -17,7 +17,7 @@
 #ifndef PROTOCORE_SPARSE_LIST_ALGORITHMS_H
 #define PROTOCORE_SPARSE_LIST_ALGORITHMS_H
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
 #include <algorithm>
 #include <cstdint>
 

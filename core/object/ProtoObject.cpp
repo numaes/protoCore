@@ -8,7 +8,14 @@
  *  and the ProtoObject external API (trampolines to implementation types).
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../numeric/NumericInternal.h"
+#include "../external/ExternalInternal.h"
+#include "../string/StringInternal.h"
+#include "../list/ListInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../space/SpaceInternal.h"
 #include "../keyed/SparseListAlgorithms.h"
 #include "../gc/Sweep.h"
 #include <algorithm>

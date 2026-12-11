@@ -5,7 +5,16 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../numeric/NumericInternal.h"
+#include "../external/ExternalInternal.h"
+#include "../string/StringInternal.h"
+#include "../list/ListInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../concurrent/ConcurrentInternal.h"
+#include "../space/SpaceInternal.h"
+#include "../gc/BigCell.h"
 #include "../gc/AdaptiveHeap.h"
 #include "../list/ProtoListRrb.h"
 #include <stdexcept>

@@ -5,6 +5,7 @@
 
 #include "Sweep.h"
 #include "AdaptiveHeap.h"
+#include "../space/SpaceInternal.h"
 
 #include <algorithm>
 #include <chrono>

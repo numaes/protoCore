@@ -5,7 +5,8 @@
 #include "../../headers/protoCore.h"
 #include "ModuleCache.h"
 #include "ModuleProvider.h"
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../module/ModuleInternal.h"
 #include <memory>
 #include <string>
 

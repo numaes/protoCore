@@ -19,7 +19,10 @@
  * single-space code path.  See docs/GLOBAL_MUTABLE_TABLE.md.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../gc/GcInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../space/SpaceInternal.h"
 
 #include <algorithm>
 #include <chrono>

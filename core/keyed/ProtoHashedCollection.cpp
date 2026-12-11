@@ -10,7 +10,7 @@
  * as ProtoMap::setAt does.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
 
 namespace proto
 {

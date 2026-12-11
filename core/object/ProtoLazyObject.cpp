@@ -32,7 +32,9 @@
  */
 
 #include "../../headers/protoCore.h"
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../space/SpaceInternal.h"
 
 namespace proto
 {

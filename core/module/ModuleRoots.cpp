@@ -5,7 +5,8 @@
  * design and for why this is a root rather than merely unfreed memory.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../module/ModuleInternal.h"
 
 #include <algorithm>
 

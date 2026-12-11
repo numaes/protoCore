@@ -8,7 +8,8 @@
  * Specification: protoScala/docs/platform/PROTOMAP-SPEC.md.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../keyed/KeyedInternal.h"
 #include "SparseListAlgorithms.h"
 
 namespace proto

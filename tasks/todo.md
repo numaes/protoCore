@@ -33,7 +33,7 @@ Plan:
       Build + ctest.
 - [x] 2. Move the .cpp/.h files of core/ into their family directories and
       update CMakeLists.txt.  Build + ctest.
-- [ ] 3. Each core .cpp includes only the family headers it needs instead of
+- [x] 3. Each core .cpp includes only the family headers it needs instead of
       the umbrella.  Build + ctest.
 - [ ] 4. Tests, conformance, performance and examples include family headers
       (or only protoCore.h where they need nothing internal).  Build + ctest.
@@ -53,7 +53,16 @@ Plan:
 
 ## Review (phase 1)
 
-(pending)
+Code generation watch (compare `nm -S` of libprotoCore.so against the
+baseline after each step):
+- Steps 1-2: not compared (the umbrella keeps every TU's declarations).
+- Step 3: .text +832 bytes.  Only two TUs changed code: ProtoObject.cpp
+  (applySingleAttributeWrite 4241 -> 4408 bytes; the ProtoAttrLeafCell
+  constructor is now inlined there, its .localalias is gone) and
+  MutableCycles.cpp (Scan::childrenOf 8362 -> 8958).  No source line of those
+  functions changed: fewer declarations in the TU change GCC's inlining
+  decisions.  applySingleAttributeWrite is on the attribute write path:
+  measure it in step 7 (mutable_access, object_access benchmarks).
 
 # Unmanaged-scope wakeup and block-copy toStdString (3.3.1) -- branch perf/unmanaged-scope-tostdstring
 

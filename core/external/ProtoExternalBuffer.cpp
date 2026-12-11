@@ -6,7 +6,8 @@
  * Shadow GC: finalize() frees segment when the cell is collected.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../external/ExternalInternal.h"
 #include <cstdlib>
 #include <cstring>
 

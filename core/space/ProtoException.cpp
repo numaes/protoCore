@@ -20,7 +20,7 @@
  */
 
 #include "../../headers/protoCore.h"
-#include "../../headers/proto_internal.h"
+#include "../space/SpaceInternal.h"
 #include <mutex>
 #include <string>
 

@@ -9,7 +9,8 @@
 // locals until the root is returned).
 #pragma once
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../list/ListInternal.h"
 
 #include <cstddef>
 #include <cstring>

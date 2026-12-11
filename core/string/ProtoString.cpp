@@ -10,7 +10,9 @@
  * concatenation and slicing operations.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../string/StringInternal.h"
+#include "../list/ListInternal.h"
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>

@@ -5,7 +5,9 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../space/SpaceInternal.h"
 #include "SparseListAlgorithms.h"
 #include <algorithm> // For std::max
 

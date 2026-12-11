@@ -4,7 +4,7 @@
  */
 
 #include "AdaptiveHeap.h"
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
 
 #include <algorithm>
 #include <cctype>

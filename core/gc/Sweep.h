@@ -29,7 +29,8 @@
 #ifndef PROTOCORE_SWEEP_H
 #define PROTOCORE_SWEEP_H
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../gc/GcInternal.h"
 
 #include <atomic>
 #include <cstdint>

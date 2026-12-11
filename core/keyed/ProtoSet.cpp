@@ -5,7 +5,8 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../keyed/KeyedInternal.h"
 
 namespace proto {
 

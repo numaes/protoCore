@@ -7,7 +7,7 @@
  *  This file implements the foundational memory unit of the Proto runtime.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
 
 namespace proto
 {

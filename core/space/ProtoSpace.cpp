@@ -5,7 +5,15 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../gc/GcInternal.h"
+#include "../object/ObjectInternal.h"
+#include "../string/StringInternal.h"
+#include "../list/ListInternal.h"
+#include "../keyed/KeyedInternal.h"
+#include "../module/ModuleInternal.h"
+#include "../space/SpaceInternal.h"
+#include "../gc/BigCell.h"
 #include "../module/ModuleCache.h"
 #include "../gc/AdaptiveHeap.h"
 #include "../gc/Sweep.h"

@@ -55,7 +55,8 @@
  * space's thread is always safe.
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../string/StringInternal.h"
 #include <cstring>
 #include <new>
 #include <string>

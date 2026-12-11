@@ -5,7 +5,9 @@
  *      Author: gamarino
  */
 
-#include "../../headers/proto_internal.h"
+#include "../base/BaseInternal.h"
+#include "../numeric/NumericInternal.h"
+#include "../list/ListInternal.h"
 #include "ProtoListRrb.h"
 #include <algorithm> // For std::max
 #include <climits>
