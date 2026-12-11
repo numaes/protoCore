@@ -337,7 +337,7 @@ namespace proto {
 // All seven occupy 64-byte-aligned cells, so `(uintptr_t)p & 0x3F == 0`
 // for any of them. **A bare tag check on POINTER_TAG_OBJECT does NOT
 // imply ProtoObjectCell.** Code that needs the distinction must use
-// `isObjectFast(p)` (proto_internal.h:isObjectFast) which combines the
+// `isObjectFast(p)` (below, after class Cell) which combines the
 // tag check with a virtual `getType()` probe.
 //
 // The chain walker in `ProtoObject::getAttribute` and the few other

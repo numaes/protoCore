@@ -19,7 +19,7 @@
 // hypothesis: it does not distinguish the fix from luck, and a flaky
 // reproduction is not a test.  The window is a few instructions wide and its
 // location is known exactly, so instead of racing for it these tests ENTER it,
-// through `proto::pmqTakeAllWindowHook` (headers/proto_internal.h).  Both
+// through `proto::pmqTakeAllWindowHook` (core/concurrent/ConcurrentInternal.h).  Both
 // tests below fail on every run when the widening store is removed, and pass
 // on every run with it.
 //

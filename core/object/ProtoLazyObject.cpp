@@ -5,7 +5,7 @@
  * on demand, by a producer (ProtoObject::newLazyChild, headers/protoCore.h).
  *
  * The collector-safety argument is in the comment on ProtoLazyObjectCell
- * (headers/proto_internal.h). In short: the producer is written once, in the
+ * (core/object/ObjectInternal.h). In short: the producer is written once, in the
  * constructor; the value is written once, by the caller whose
  * compare-and-set moved the state to Publishing, before the release store
  * of Realized; processReferences reads the state before the value; the

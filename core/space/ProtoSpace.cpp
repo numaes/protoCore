@@ -667,7 +667,7 @@ namespace proto {
     // once under its ModuleIdentity — while the TRACING stays where the cells
     // are: each entry records the owning space and the Phase-4 walk visits only
     // the collecting space's own entries.  See ModuleRootTable in
-    // headers/proto_internal.h.
+    // core/module/ModuleInternal.h.
 
     void ProtoSpace::addModuleRoot(const ProtoObject* module) {
         globalModuleRootTable().add(module, this);

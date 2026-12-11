@@ -1,7 +1,7 @@
 /*
  * ThreadStack.h - native threads with a chosen stack size.
  *
- * Internal to protoCore.  Kept apart from proto_internal.h so that the
+ * Internal to protoCore.  Kept apart from the family headers (SpaceInternal.h) so that the
  * platform headers it needs (<windows.h>, <pthread.h>) are included by one
  * translation unit only and never reach the rest of the kernel.
  */

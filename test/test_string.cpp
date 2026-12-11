@@ -145,7 +145,7 @@ TEST_F(StringTest, EqualContentHashesEqualWhateverTheRepresentation) {
 
 // ===== StringAVLTest ========================================================
 // Tests for the new AVL-based string implementation.
-// These tests use internal classes directly via proto_internal.h.
+// These tests use internal classes directly via the family headers under core/.
 
 class StringAVLTest : public ::testing::Test {
 protected:

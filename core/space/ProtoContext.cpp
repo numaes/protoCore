@@ -27,7 +27,7 @@
 namespace proto
 {
 
-    // Per-thread context slot stack (ContextSlotStack, proto_internal.h).
+    // Per-thread context slot stack (ContextSlotStack, core/space/SpaceInternal.h).
     namespace {
         // Carves `count` slots from the top of `stack`, reserving its region
         // on first use.  nullptr when there is no stack or no room: the

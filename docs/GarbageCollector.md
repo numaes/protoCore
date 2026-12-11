@@ -283,7 +283,7 @@ While the world is stopped, the GC:
   directly — never in a freelist, never in a context young chain.  The
   GC's mark/sweep machinery never sees a symbol Cell as a candidate,
   there is nothing to protect, and walking the table on every cycle
-  would be pure overhead.  See `SymbolTable` in `headers/proto_internal.h`.
+  would be pure overhead.  See `SymbolTable` in `core/string/StringInternal.h`.
 
   **Since protoCore 2.2.0 there is ONE table for the whole PROCESS**,
   reached through `globalSymbolTable()`.  `ProtoSpace::symbolTable` is a
@@ -841,7 +841,7 @@ heap dumper or diagnostic that called it would drop untraced chains.
 ### Lazy objects without barriers
 
 `ProtoObject::newLazyChild` (protoCore 3.1.0, `core/object/ProtoLazyObject.cpp`,
-`ProtoLazyObjectCell` in `headers/proto_internal.h`) is the second type whose
+`ProtoLazyObjectCell` in `core/object/ObjectInternal.h`) is the second type whose
 cell changes after publication outside `mutableRoot[]`.  A lazy object holds
 a `producer`, written once at construction, a `value`, written once at
 publication, and a `stateEpoch` word (the slot state, and the process epoch
@@ -1797,7 +1797,7 @@ operates under.
   was still running.  The decrement now happens in the critical section that
   publishes the list without the thread.  Regression cover:
   `test/ThreadExitQuorumTests.cpp`, which uses the test-only `threadExitHook`
-  (`proto_internal.h`) to watch a requested stop-the-world from inside the
+  (`core/space/SpaceInternal.h`) to watch a requested stop-the-world from inside the
   window and failed on every run before the fix.
 
 - ~~**A starting thread joined the stop-the-world quorum without

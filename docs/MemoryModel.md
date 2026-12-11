@@ -236,7 +236,7 @@ by an order of magnitude, because an immutable bulk build allocates far more
 cells than the structure it leaves behind.
 
 The resting structure is compact: `ProtoListImplementation` is one cell holding
-one value plus two child pointers (`headers/proto_internal.h:1470-1478`), and
+one value plus two child pointers (`core/list/ListInternal.h`), and
 leaves carry null children, so an *n*-element list at rest is *n* cells — 64
 bytes per element.
 
@@ -314,7 +314,7 @@ that refers to memory outside the cell heap.
 * `ProtoContext::fromExternalPointer(void* pointer, void (*finalizer)(void*))`
   (`headers/protoCore.h:1599`, `core/space/ProtoContext.cpp:902-904`) wraps a pointer
   the embedder already owns.  The cell stores the pointer and the callback
-  (`headers/proto_internal.h:2006-2020`).
+  (`ProtoExternalPointerImplementation`, `core/external/ExternalInternal.h`).
 * `ProtoContext::newExternalBuffer(unsigned long size)`
   (`headers/protoCore.h:1641`) allocates a contiguous segment with
   `std::aligned_alloc` and ties it to the descriptor cell
@@ -355,7 +355,7 @@ next subsection says why.
 
 The finalizer contract is the one in
 [GarbageCollector.md](GarbageCollector.md) § 7 "Finalizer contract", repeated
-at the declaration (`headers/proto_internal.h:680-695`):
+at the declaration (`Cell::finalize`, `core/base/BaseInternal.h`):
 
 > `Cell::finalize` runs on the GC thread during sweep, concurrently with the
 > mutators.  A finalizer only **completes an action on an internal or external

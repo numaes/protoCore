@@ -28,7 +28,7 @@ namespace proto {
 
 
 
-    // Test-only intervention point (proto_internal.h).  Null in every build;
+    // Test-only intervention point (core/space/SpaceInternal.h).  Null in every build;
     // one relaxed load per thread exit.
     std::atomic<ThreadExitHook> threadExitHook{nullptr};
 
@@ -361,7 +361,7 @@ namespace proto {
             this->attributeCache[i] = {nullptr, nullptr, 0, 0};
         }
         // The mutable-value cache opens a ThreadBuffers allocation that also
-        // holds this thread's context slot stack (proto_internal.h); the
+        // holds this thread's context slot stack (core/space/SpaceInternal.h); the
         // stack's region itself is reserved on first use.
         auto* buffers = static_cast<ThreadBuffers*>(std::malloc(sizeof(ThreadBuffers)));
         this->mutableValueCache = buffers->mutableValueCache;

@@ -54,7 +54,7 @@ The project follows a clean separation between public API and internal implement
 *   `core/`: Contains the implementation files (`.cpp`) for all logic.
 *   `headers/`:
     *   `protoCore.h`: Public API. Defines opaque handles and trampoline methods.
-    *   `proto_internal.h`: Internal implementation details (`*Implementation` classes).
+    *   `core/<family>/<Family>Internal.h`: Internal implementation details (`*Implementation` classes), one header per type family; not installed.
 *   `test/`: Unit tests using Google Test.
 *   `performance/`: Benchmarks for threading and data structure performance.
 *   `ext/` or `_deps/`: Dependencies managed via CMake.
@@ -94,6 +94,6 @@ The project follows a clean separation between public API and internal implement
 ProtoCore is a robustly architected system suitable for embedding scripting capabilities into performance-critical applications. Its design decisions (tagged pointers, immutability) align with high-frequency trading or real-time simulation requirements where latency and safe concurrency are paramount.
 
 **Recommendations for Contributors:**
-*   Adhere strictly to the `headers/protoCore.h` vs `headers/proto_internal.h` separation.
+*   Adhere strictly to the `headers/protoCore.h` vs `core/<family>/<Family>Internal.h` separation.
 *   Use `toImpl` and `as...` helpers for safe type casting.
 *   Respect the immutable nature of core types; use the defined mutation APIs only when necessary.

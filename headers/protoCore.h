@@ -65,7 +65,7 @@ namespace proto
 
     class SymbolTable;  // forward declaration: the process-wide lock-free symbol trie
     class TupleInterner;  // forward declaration for the tuple interning table
-    struct MutableValueCacheEntry;  // defined in proto_internal.h
+    struct MutableValueCacheEntry;  // defined in core/object/ObjectInternal.h (not installed)
 
     // Forward declarations
     class ProtoStringIterator;
@@ -107,7 +107,7 @@ namespace proto
     class ProviderRegistry;
 
     //! Useful constants.
-    //! @warning They should be kept in sync with proto_internal.h!
+    //! @warning They should be kept in sync with core/base/BaseInternal.h!
     #define PROTO_TRUE ((const proto::ProtoObject*)  PROTO_UL(1217)) // Tag: EMBEDDED_VALUE (1), Type: BOOLEAN (3), Value: 1
     #define PROTO_FALSE ((const proto::ProtoObject*) PROTO_UL(193))  // Tag: EMBEDDED_VALUE (1), Type: BOOLEAN (3), Value: 0
     #define PROTO_NONE ((const proto::ProtoObject*)  PROTO_UL(321))  // Tag: EMBEDDED_VALUE (1), Type: NONE (5), Value: 0
@@ -1067,7 +1067,7 @@ namespace proto
     // ------------------------------------------------------------------
     //
     // SmallInt tagged-pointer encoding (the same `si` bit-field layout
-    // proto_internal.h declares for `ProtoObjectPointer`):
+    // core/base/BaseInternal.h declares for `ProtoObjectPointer`):
     //
     //   bits  0-5   :  pointer_tag  = 1  (POINTER_TAG_EMBEDDED_VALUE)
     //   bits  6-9   :  embedded_type = 0 (EMBEDDED_TYPE_SMALLINT)
@@ -2994,7 +2994,7 @@ namespace proto
     private:
         friend class ProtoSpace;
         // protoCore's own walk pins: a root set only one thread ever writes
-        // (headers/proto_internal.h, ProtoSpaceImplementation).
+        // (core/space/SpaceInternal.h, ProtoSpaceImplementation).
         friend ProtoRootSet* createSingleWriterRootSet(ProtoSpace* space, const char* name);
         ProtoRootSet(ProtoSpace* owner, const char* name);
         ~ProtoRootSet();

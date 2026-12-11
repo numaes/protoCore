@@ -1,7 +1,7 @@
 // ContextSlotStackTests.cpp - ProtoContext slot arrays from the thread's stack.
 //
 // A context's automaticLocals array is carved from a per-thread region
-// (ContextSlotStack, proto_internal.h) instead of new[]: contexts of one
+// (ContextSlotStack, core/space/SpaceInternal.h) instead of new[]: contexts of one
 // thread nest LIFO, so creating one moves the stack's top up and destroying
 // it moves it back.  These tests check that nested contexts take adjacent
 // slots and reuse them, that slots start as PROTO_NONE, that a context at the

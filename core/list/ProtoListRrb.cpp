@@ -121,7 +121,7 @@ namespace proto {
 namespace rrb {
 
     //=========================================================================
-    // Telling the forms apart (layout contract, see proto_internal.h)
+    // Telling the forms apart (layout contract, see core/list/ListInternal.h)
     //=========================================================================
 
 #if defined(__GNUC__)

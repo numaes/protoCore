@@ -192,7 +192,7 @@ namespace proto
     //
     // It is null in every build and the library never installs it; the cost on
     // the live path is one relaxed atomic load per takeAll, on a path that
-    // already does an exchange and a CAS.  It is declared in proto_internal.h,
+    // already does an exchange and a CAS.  It is declared in core/concurrent/ConcurrentInternal.h,
     // never in the public header: an embedder cannot reach it.
     std::atomic<PmqTakeAllWindowHook> pmqTakeAllWindowHook{nullptr};
 

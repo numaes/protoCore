@@ -1,7 +1,7 @@
 /*
  * ModuleRoots.cpp — the process-global module list, and a GC root.
  *
- * P3 (2026-09-24). See ModuleRootTable in headers/proto_internal.h for the
+ * P3 (2026-09-24). See ModuleRootTable in core/module/ModuleInternal.h for the
  * design and for why this is a root rather than merely unfreed memory.
  */
 
@@ -72,7 +72,7 @@ void ModuleRootTable::add(const ProtoObject* module, const ProtoSpace* owner) {
 }
 
 // ~ProtoSpace, after its GC thread has been joined. See the declaration in
-// proto_internal.h for why an entry must not outlive the space it names.
+// core/module/ModuleInternal.h for why an entry must not outlive the space it names.
 void ModuleRootTable::purgeSpace(const ProtoSpace* space) {
     if (!space) return;
     for (Shard& shard : shards) {

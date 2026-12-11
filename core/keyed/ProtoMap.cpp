@@ -245,7 +245,7 @@ namespace proto
     // it is used solely to form the C++ handle above.  No ProtoObject API
     // (getPrototype, getAttribute, asObject) is offered for this handle, so
     // no tag-0 non-ProtoObjectCell word can reach the attribute chain
-    // (proto_internal.h, "Pointer tag layout", #92).
+    // (core/base/BaseInternal.h, "Pointer tag layout", #92).
     const ProtoObject* ProtoMapIteratorImplementation::implAsObject(ProtoContext*) const {
         return reinterpret_cast<const ProtoObject*>(this);
     }

@@ -811,7 +811,7 @@ namespace proto
     // Internal Helper Implementations
     //================================================================================
 
-    // isSmallInteger, isLargeInteger, isInteger are defined in proto_internal.h
+    // The integer kind predicates are ProtoObject members (protoCore.h) and tag checks in core/base/BaseInternal.h
     // toTempBignum, fromTempBignum, internal_add_mag, internal_sub_mag, internal_compare_mag, internal_divmod_mag
     // are static helpers, their implementations are below.
 

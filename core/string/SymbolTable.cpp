@@ -68,7 +68,7 @@ namespace proto {
 //
 // Function-local static: initialisation is thread-safe since C++11, and the
 // pointer is leaked on purpose so the table is never destroyed (see the
-// declaration in proto_internal.h).
+// declaration in core/string/StringInternal.h).
 // ---------------------------------------------------------------------------
 SymbolTable& globalSymbolTable() {
     static SymbolTable* table = new SymbolTable();
