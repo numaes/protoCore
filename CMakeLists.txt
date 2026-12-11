@@ -69,6 +69,8 @@ add_library(protoCore SHARED
     core/module/ModuleRoots.cpp
     core/object/ProtoMethodCell.cpp
     core/object/ProtoObject.cpp
+    core/object/ObjectAttributes.cpp
+    core/object/ObjectInheritance.cpp
     core/module/ProviderRegistry.cpp
     core/space/ProtoSpace.cpp
     core/gc/ProtoRootSet.cpp

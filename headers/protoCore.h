@@ -2850,7 +2850,7 @@ namespace proto
         // (stashed at context construction to short-circuit the
         // `toImpl(thread) → extension → mutableValueCache` indirection
         // chain that resolveMutableState would otherwise pay on every
-        // mutable read).  See protoCore/core/ProtoObject.cpp's
+        // mutable read).  See protoCore/core/object/ObjectMutableState.h's
         // resolveMutableState for the validation/refresh discipline.
         // nullptr when the thread has no extension yet (e.g. early
         // bootstrap, off-thread alloc with NULL context).

@@ -228,7 +228,7 @@ is left whole.
   one per dead mutable written at least once, stay until nothing scanned
   reaches them.
 - **States only.** Every state is a plain `ProtoObjectCell` built by the
-  writers in `core/object/ProtoObject.cpp`. A value of any other kind would be kept
+  writers in `core/object/ObjectAttributes.cpp` and `core/object/ObjectInheritance.cpp`. A value of any other kind would be kept
   whole, as a root would keep it; none exists.
 
 Regression test: `MutableStatesNotRoots.OldTableVersionsNeverKeepReusedCells`.

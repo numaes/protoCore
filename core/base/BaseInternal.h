@@ -891,13 +891,33 @@ namespace proto {
      *  In hot getAttribute-shaped paths the call is replaced inline
      *  with `(ptr & 0x3F) == POINTER_TAG_OBJECT` because that path
      *  already invariantly visits ProtoObjectCells (see the
-     *  getAttribute chain-walk loop in ProtoObject.cpp). */
+     *  getAttribute chain-walk loop in ObjectAttributes.cpp). */
     inline bool isObjectFast(const ProtoObject* obj) {
         if (!obj) return false;
         ProtoObjectPointer pa{}; pa.oid = obj;
         if (pa.op.pointer_tag != POINTER_TAG_OBJECT) return false;
         const CellType t = reinterpret_cast<const Cell*>(obj)->getType();
         return t == CellType::Object || t == CellType::MutableObject;
+    }
+
+    /** Bodies of ProtoObject::isCellPointer and ProtoObject::asCellPointer
+     *  (protoCore.h), inline for the core translation units that call them
+     *  on hot paths (object-cell marking, attribute and parent writes): the
+     *  public statics are out of line, and splitting ProtoObject.cpp would
+     *  otherwise turn these former same-file calls into real calls. */
+    inline bool isCellPointerFast(const ProtoObject* obj) {
+        if (!obj) return false;
+        ProtoObjectPointer pa{};
+        pa.oid = obj;
+        return pa.op.pointer_tag != POINTER_TAG_EMBEDDED_VALUE;
+    }
+
+    inline const Cell* asCellPointerFast(const ProtoObject* obj) {
+        if (!isCellPointerFast(obj)) return nullptr;
+        ProtoObjectPointer pa{};
+        pa.oid = obj;
+        uintptr_t raw = reinterpret_cast<uintptr_t>(pa.voidPointer) & ~PROTO_UL(0x3F);
+        return reinterpret_cast<const Cell*>(raw);
     }
 }
 

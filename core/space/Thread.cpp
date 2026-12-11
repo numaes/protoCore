@@ -548,7 +548,7 @@ namespace proto {
         this->context->thread = (ProtoThread*)this->asThread(mainContext);
         // Stash the per-thread mutable-value cache pointer in the
         // adopted main context so resolveMutableState's hot path can
-        // reach it with one load (see ProtoObject.cpp).
+        // reach it with one load (see core/object/ObjectMutableState.h).
         this->context->mutableValueCache_ = this->extension->mutableValueCache;
         // Register in space->threads using the same lock-out-of-the-CAS
         // pattern as the spawning constructor.

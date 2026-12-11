@@ -378,7 +378,7 @@ TEST(MutableCycleDetector, ReachableCyclicMutablesAreKeptAndReported)
 // This is not a limitation, it is the mechanism: `newObject(true)` allocates a
 // handle with a fresh `mutable_ref` and publishes NOTHING
 // (core/space/ProtoContext.cpp:863-875); the first `setAttribute` is what CASes an
-// entry into the shard (core/object/ProtoObject.cpp:1091-1099).  So a never-written
+// entry into the shard (core/object/ObjectAttributes.cpp, ProtoObject::setAttribute).  So a never-written
 // mutable originates no marking and cannot be in a cycle -- which is also why a
 // bare `ProtoSpace` reports zero handles even though `objectPrototype` is
 // created mutable (core/space/ProtoSpace.cpp:1228): protoCore's bootstrap never

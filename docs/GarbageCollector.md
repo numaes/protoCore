@@ -59,7 +59,7 @@ Every mutable in protoCore is identified by an integer `mutable_ref`.
 Mutation is implemented by a CAS on `space->mutableRoot[mutable_ref %
 MUTABLE_ROOT_SHARDS].root`, swapping the AVL `SparseList` that maps each
 `mutable_ref` in that shard to its current immutable value.  See
-`core/object/ProtoObject.cpp` `setAttribute` / `setAttributeIfEqual` (~11 sites)
+`core/object/ObjectAttributes.cpp` `setAttribute` / `setAttributeIfEqual` (~11 sites)
 for the runtime CAS discipline.
 
 This design is **the** architectural pivot that allows concurrent mark

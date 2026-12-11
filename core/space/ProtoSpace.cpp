@@ -601,7 +601,7 @@ namespace proto {
                 const Cell* cell = ProtoObject::asCellPointer(slot.state);
                 if (cell->isMarked()) continue;
                 // Every state is a plain object cell (the writers in
-                // core/object/ProtoObject.cpp build them); anything else is kept
+                // core/object/ObjectAttributes.cpp build them); anything else is kept
                 // whole, as a root would keep it, rather than emptied.
                 if (cell->getType() != CellType::Object ||
                     static_cast<const ProtoObjectCell*>(cell)->asLazyCell() != nullptr) {
@@ -2034,7 +2034,7 @@ namespace proto {
         // field (rather than calling globalSymbolTable() at each use) leaves all
         // eleven existing `ctx->space->symbolTable` call sites untouched, keeps
         // the ProtoSpace layout unchanged, and preserves the mid-construction
-        // sentinel that the six null checks in core/object/ProtoObject.cpp rely on: the
+        // sentinel that the six null checks in core/object/ObjectAttributes.cpp rely on: the
         // field is null before this line runs and non-null after, per space,
         // regardless of what other spaces have done.
         symbolTable = &globalSymbolTable();

@@ -63,7 +63,7 @@
  * NOTE FOR ANYONE EXTENDING THIS.  The scan must traverse THROUGH a handle
  * cell's own fields, not stop at it.  A handle keeps the `parent` chain and
  * `attributes` it was BORN with (ProtoObjectCell holds them const;
- * ProtoObjectCell::processReferences, core/object/ProtoObject.cpp:527-556, reports
+ * ProtoObjectCell::processReferences, core/object/ObjectAttributes.cpp, reports
  * both to the collector), and `newChild(ctx, true)` puts the prototype into
  * exactly that birth chain.  So a handle-to-handle edge exists that passes
  * through no state at all, and a scan that stopped at handles would miss every
@@ -94,7 +94,7 @@ constexpr proto_ulong kDefaultCellBudget = PROTO_UL(8000000);
 /// How a sparse-list node was reached.  Load-bearing for SAFETY, not only for
 /// pretty printing: an object's attribute list is keyed by the attribute
 /// symbol's own pointer word (ProtoObject::setAttribute stores
-/// `reinterpret_cast<uintptr_t>(name)`, core/object/ProtoObject.cpp:1086), so the key
+/// `reinterpret_cast<uintptr_t>(name)`, core/object/ObjectAttributes.cpp), so the key
 /// of an ATTRIBUTE node can be read back as a string -- while the key of a
 /// shard root is a small integer mutable_ref and the key of a user-level
 /// sparse list is whatever the runtime chose.  Dereferencing one of those as a

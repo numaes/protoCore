@@ -3,7 +3,7 @@
 // Rule 4 -- an attribute key must come from ProtoString::createSymbol, never
 // from fromUTF8String.  The severity is NOT uniform, and this case tests the
 // half that is a silent CORRECTNESS fault rather than the half that is merely
-// slow.  Three different behaviours, all in core/object/ProtoObject.cpp:
+// slow.  Three different behaviours, all in core/object/ObjectAttributes.cpp:
 //
 //  1. setAttribute AUTO-INTERNS a STRING-tagged name before use.  Correct, at
 //     the cost of a SymbolTable::intern per call.

@@ -320,7 +320,7 @@ namespace proto {
         ProtoRootSet* roots = nullptr;
 
         /** Shape transition table (PROTOTYPE): opaque, created lazily by
-         *  core/object/ProtoObject.cpp (ShapeTransitionTable). */
+         *  core/object/ObjectAttributes.cpp (ShapeTransitionTable). */
         mutable std::atomic<void*> shapeTransitions{nullptr};
 
         /** ProtoSpace::setErrorFactoryWithLength (since 3.5.1; kept here so
@@ -430,7 +430,7 @@ namespace proto {
     /** See ProtoSpaceImplementation::walkPinSetFor (core/gc/ProtoRootSet.cpp). */
     ProtoRootSet* createSingleWriterRootSet(ProtoSpace* space, const char* name);
 
-    /** Frees the space's shape transition table (core/object/ProtoObject.cpp).
+    /** Frees the space's shape transition table (core/object/ObjectAttributes.cpp).
      *  ~ProtoSpace calls it after deleting the space's root sets. */
     void destroyShapeTransitionTable(const ProtoSpaceImplementation* impl);
 

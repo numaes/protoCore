@@ -253,6 +253,21 @@ namespace proto {
     };
 
     /**
+     * @brief Converts this internal implementation object into its public API handle.
+     * This method sets the correct type tag on a `ProtoObjectPointer` union to create
+     * a valid `ProtoObject*` that can be returned to the user.
+     * Inline so that every object translation unit (ObjectAttributes.cpp,
+     * ObjectInheritance.cpp, ProtoObject.cpp) keeps it inlined after the split.
+     */
+    inline const ProtoObject* ProtoObjectCell::asObject(ProtoContext* context) const
+    {
+        ProtoObjectPointer p{};
+        p.objectCellImplementation = this;
+        p.op.pointer_tag = POINTER_TAG_OBJECT;
+        return p.oid;
+    }
+
+    /**
      * @brief Handle cell for a mutable object (`CellType::MutableObject`).
      *
      * Always has `shape == nullptr`. Holds `mutable_ref` in `rawSlots[0]` and
@@ -352,6 +367,58 @@ namespace proto {
 
         const ProtoLazyObjectCell *asLazyCell() const override { return this; }
     };
+
+    // Object cell constructors and ProtoObjectCell::addParent: inline so that
+    // ObjectAttributes.cpp and ObjectInheritance.cpp (object creation,
+    // clone, newChild, setParents) keep them inlined after the split of
+    // ProtoObject.cpp (protoCore 4, phase 1).
+    inline ProtoObjectCell::ProtoObjectCell(ProtoContext* context,
+                                     const ParentLinkImplementation* parent,
+                                     const ProtoShape* shape,
+                                     uintptr_t s0, uintptr_t s1, uintptr_t s2, uintptr_t s3)
+        : Cell(context), parent(parent), shape(shape), rawSlots{s0, s1, s2, s3} {}
+
+    inline ProtoObjectCell::ProtoObjectCell(ProtoContext* context,
+                                     const ParentLinkImplementation* parent,
+                                     const ProtoShape* shape,
+                                     const ProtoObject* v0, const ProtoObject* v1,
+                                     const ProtoObject* v2, const ProtoObject* v3)
+        : Cell(context), parent(parent), shape(shape), values{v0, v1, v2, v3} {}
+
+    inline ProtoObjectCell::ProtoObjectCell(ProtoContext* context,
+                                     const ParentLinkImplementation* parent,
+                                     const ProtoShape* shape,
+                                     const Cell* b0, const Cell* b1, const Cell* b2, const Cell* b3)
+        : Cell(context), parent(parent), shape(shape), blocks{b0, b1, b2, b3} {}
+
+    inline ProtoMutableObjectCell::ProtoMutableObjectCell(ProtoContext* context,
+                                                   const ParentLinkImplementation* parent,
+                                                   proto_ulong ref,
+                                                   const ProtoObjectCell* init)
+        : ProtoObjectCell(context, parent, nullptr,
+                          static_cast<uintptr_t>(ref),
+                          reinterpret_cast<uintptr_t>(init),
+                          0, 0) {}
+
+    inline const ProtoObjectCell* ProtoObjectCell::addParent(
+        ProtoContext* context, const ProtoObject* newParentToAdd) const
+    {
+        const auto* newParentLink = new(context) ParentLinkImplementation(
+            context,
+            this->parent,
+            newParentToAdd
+        );
+
+        return new(context) ProtoObjectCell(
+            context,
+            newParentLink,
+            this->shape,
+            this->rawSlots[0],
+            this->rawSlots[1],
+            this->rawSlots[2],
+            this->rawSlots[3]
+        );
+    }
 
     class ProtoMethodCell : public Cell {
     public:
