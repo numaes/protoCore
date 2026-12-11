@@ -760,9 +760,9 @@ namespace proto {
     //
     // The bug this closes is a deadlock, not slow shutdown.  `runningThreads`
     // starts at 1 (the main thread is counted from ProtoSpace construction,
-    // core/space/ProtoSpace.cpp:1123) and every managed thread adds one in
+    // core/space/ProtoSpace.cpp, the constructor) and every managed thread adds one in
     // thread_main.  A stop-the-world phase cannot begin until
-    // `parkedThreads >= runningThreads` (core/space/ProtoSpace.cpp:322).  A bare
+    // `parkedThreads >= runningThreads` (core/space/SpaceCollector.cpp, gcThreadLoop).  A bare
     // std::thread::join reaches no safepoint, so a registered thread blocked
     // there still counts as running: the quorum can never be met, no cycle can
     // start, and every thread that then needs memory waits in

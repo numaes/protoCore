@@ -11,7 +11,7 @@
  *     is never a duplicate and the stack holds at most one entry per live
  *     cell.  Its capacity is FIXED (kDefaultMarkStackEntries); a push that
  *     finds it full leaves the cell unmarked and raises the overflow flag,
- *     and the collector recovers by rescanning (see ProtoSpace.cpp, the
+ *     and the collector recovers by rescanning (see core/space/SpaceCollector.cpp, the
  *     mark phase).  Its memory is therefore bounded whatever the heap's
  *     shape.
  *

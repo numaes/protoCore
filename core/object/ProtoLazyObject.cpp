@@ -16,7 +16,7 @@
  * The epoch handshake uses sequentially consistent operations: the
  * compare-and-set that leaves Unrealized/Claimed, the epoch load that
  * follows it, the producer reader's state load and the collector's epoch
- * increment (core/space/ProtoSpace.cpp) are all seq_cst. That is what makes the
+ * increment (core/space/SpaceCollector.cpp) are all seq_cst. That is what makes the
  * epoch read at publication at least the epoch of any cycle whose pause
  * preceded a read of the producer, also when the publisher is a thread of
  * another space, which that space's pause does not stop (see

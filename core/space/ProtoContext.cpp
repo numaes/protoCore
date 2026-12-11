@@ -842,7 +842,7 @@ namespace proto
         // copy appendLast makes — is allocated through `this`, so it is on
         // this context's young generation (addCell2Context), which the
         // stop-the-world root scan records as a root and whose outgoing
-        // references the mark traces (ProtoSpace.cpp, scanContexts).  A young
+        // references the mark traces (core/space/SpaceCollector.cpp, scanContexts).  A young
         // chain stops being a root only when it is handed to dirtySegments,
         // and that happens in exactly two places: ProtoContext::safepoint()
         // and ~ProtoContext.  Nothing this loop runs reaches either one:

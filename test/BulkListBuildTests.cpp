@@ -342,7 +342,7 @@ TEST(BulkListBuild, YoungGenerationRootsTheBuild) {
 // What is measured is the stop-the-world pause itself, not the duration of a
 // cycle: `stwFlag` is raised at the start of phase P1 and cleared at the end
 // of phase P2, where the world resumes (see the comment at that store in
-// core/space/ProtoSpace.cpp), so the interval over which a test observes the flag
+// core/space/SpaceCollector.cpp), so the interval over which a test observes the flag
 // raised is P1 + P2 — the pause.  Cycle completion would be the wrong metric,
 // because it also carries the concurrent mark and the sweep, which are
 // proportional to the heap and run with the world running.

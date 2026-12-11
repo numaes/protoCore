@@ -12,7 +12,7 @@
  *
  * protoCore stops the world only to take thread stack roots, the
  * mutables-tree snapshot and the roots of global structures; the mark
- * phase then runs concurrently with the mutators (core/space/ProtoSpace.cpp,
+ * phase then runs concurrently with the mutators (core/space/SpaceCollector.cpp,
  * the world resumes before the mark loop).  That is sound for every
  * other type because everything reachable from those roots is immutable:
  * the marker walks a frozen graph.
@@ -53,7 +53,7 @@
  * carrying h onto `retained` before the detach, and `retained` only
  * grows during a cycle (its release is gated on the cycle counter
  * changing, and the counter is bumped under the pause at the START of
- * a cycle, core/space/ProtoSpace.cpp).  So n is reachable from `retained` at
+ * a cycle, core/space/SpaceCollector.cpp).  So n is reachable from `retained` at
  * every instant after its removal, in particular at T2.  QED.
  *
  * The two orderings are therefore load-bearing, not stylistic:
@@ -133,7 +133,7 @@
  * barrier: no work proportional to the references involved, nothing the
  * collector reads, and omitting it could only retain memory - never
  * lose an object.  It is also not done by processReferences: the young-
- * chain walk calls processReferences too (core/space/ProtoSpace.cpp Phase 4),
+ * chain walk calls processReferences too (core/space/SpaceCollector.cpp Phase 4),
  * so a destructive read there would be a second, silent consumer.
  *
  * ---------------------------------------------------------------------

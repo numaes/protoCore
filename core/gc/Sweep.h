@@ -31,6 +31,7 @@
 
 #include "../base/BaseInternal.h"
 #include "../gc/GcInternal.h"
+#include "../gc/AdaptiveHeap.h"
 
 #include <atomic>
 #include <cstdint>
@@ -40,13 +41,50 @@
 namespace proto {
 namespace sweep {
 
-    // --- Free chunks (defined in ProtoSpace.cpp; globalMutex held) -----------
+    // --- Free chunks (globalMutex held) ---------------------------------------
+    // Inline: the collector (core/space/SpaceCollector.cpp) and the allocator
+    // (core/space/SpaceAllocation.cpp) both publish and recycle chunks.
 
-    ProtoSpace::FreeChunk* takeFreeChunk(ProtoSpace* space);
-    void recycleFreeChunk(ProtoSpace* space, ProtoSpace::FreeChunk* chunk);
-    /** Publish a chain of free cells as one chunk of `space`'s freelist.
-     *  The caller holds ProtoSpace::globalMutex. */
-    void publishFreeChunk(ProtoSpace* space, Cell* head, Cell* tail, proto_ulong count);
+    // Acquire a FreeChunk struct (from pool, or fresh allocation).
+    // Caller holds globalMutex.
+    inline ProtoSpace::FreeChunk* takeFreeChunk(ProtoSpace* space) {
+        if (space->freeChunkPool) {
+            ProtoSpace::FreeChunk* c = space->freeChunkPool;
+            space->freeChunkPool = c->next;
+            return c;
+        }
+        return new ProtoSpace::FreeChunk();
+    }
+
+    // Return a FreeChunk struct to the pool for reuse.  Caller holds globalMutex.
+    inline void recycleFreeChunk(ProtoSpace* space, ProtoSpace::FreeChunk* chunk) {
+        chunk->head = nullptr;
+        chunk->tail = nullptr;
+        chunk->count = 0;
+        chunk->next = space->freeChunkPool;
+        space->freeChunkPool = chunk;
+    }
+
+    // Publish an accumulated chunk of dead cells to the global freeChunks
+    // list.  Caller MUST hold globalMutex.  The chunk's tail must already
+    // have its `next` pointing at nullptr (terminator).
+    inline void publishFreeChunk(ProtoSpace* space, Cell* head, Cell* tail, proto_ulong count) {
+        if (!head || !tail || count == 0) return;
+        tail->internalSetNextRaw(nullptr);
+        ProtoSpace::FreeChunk* chunk = takeFreeChunk(space);
+        chunk->head = head;
+        chunk->tail = tail;
+        chunk->count = count;
+        chunk->next = space->freeChunks;
+        space->freeChunks = chunk;
+        // freeCellsCount is an int field of ProtoSpace (its layout is part
+        // of the ABI).  It counts cells of one heap; 2^31 cells would be
+        // 128 GiB, so a chunk's count fits it exactly.
+        relaxedFetchAdd(space->freeCellsCount, static_cast<int>(count));
+        // A thread waiting for headroom takes these cells now, not at
+        // its 50 ms watchdog (a no-op when no thread waits).
+        adaptive::cellsPublished(space);
+    }
 
     // --- One sweeper ------------------------------------------------------------
 

@@ -258,7 +258,7 @@ namespace adaptive {
      *  ProtoContext::heapLimitCheckpoint on every outermost critical-section
      *  entry of a space with a hard limit; written under globalMutex. */
     extern std::atomic<int> softWaitPending;
-    /** The checkpoint's wait (defined in ProtoSpace.cpp, which owns the
+    /** The checkpoint's wait (defined in core/space/SpaceAllocation.cpp, which owns the
      *  reclaim wait).  Takes globalMutex; the caller holds no lock and is at
      *  criticalSectionDepth 0. */
     void softZoneCheckpoint(ProtoSpace* space, ProtoContext* ctx);

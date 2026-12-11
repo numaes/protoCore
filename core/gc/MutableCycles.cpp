@@ -8,12 +8,12 @@
  * docs/MemoryModel.md section 7.  The two collector sites that combine to
  * produce it are:
  *
- *   * core/space/ProtoSpace.cpp:519-524 -- Phase 2 adds each shard's whole
+ *   * core/space/SpaceCollector.cpp, gcThreadLoop -- Phase 2 adds each shard's whole
  *     ProtoSparseList to the work list as a root, UNCONDITIONALLY.  So every
  *     mutable's current value is marked whether or not anything still
  *     references its handle: the table ORIGINATES marking, it does not merely
  *     preserve values.
- *   * core/space/ProtoSpace.cpp:992-1000 -- Phase 5b removes an entry only once the
+ *   * core/space/SpaceCollector.cpp, gcThreadLoop -- Phase 5b removes an entry only once the
  *     sweep has FINALIZED its handle, i.e. only for a handle found
  *     unreachable.
  *

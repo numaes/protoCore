@@ -150,7 +150,7 @@ own context does the work (`gcFinalizedMutableRefs`).
 ## The GC Cycle
 
 The GC runs in a dedicated background thread (`gcThreadLoop` in
-`core/space/ProtoSpace.cpp`) and follows these phases:
+`core/space/SpaceCollector.cpp`) and follows these phases:
 
 ### Phase 1 — Stop The World
 - Sets the `stwFlag` to `true`.
@@ -975,7 +975,7 @@ Full design and limitations: [GLOBAL_MUTABLE_TABLE.md](GLOBAL_MUTABLE_TABLE.md).
   "Adaptive heap controller" below).  Without either (the default), a
   cycle starts when `ProtoSpace::triggerGC()` is called and fewer than 20%
   of the heap's cells are free; the comment on the GC trigger sources in
-  `core/space/ProtoSpace.cpp` lists every path.
+  `core/space/SpaceCollector.cpp` lists every path.
 - **Concurrent Allocation**: threads can continue to allocate memory from
   the OS (growing the heap) even if a GC cycle is currently running.
   This ensures that a high allocation rate does not stall the entire
@@ -1048,12 +1048,12 @@ Full design and limitations: [GLOBAL_MUTABLE_TABLE.md](GLOBAL_MUTABLE_TABLE.md).
   with the surplus published as free chunks.  Without a limit the sizes and
   the code path are unchanged.  A smaller batch means more refills, each
   taking `globalMutex`; the constants are `kLimitBatchFraction` and
-  `kMinLimitedBatchCells` in `core/space/ProtoSpace.cpp`.
+  `kMinLimitedBatchCells` in `core/space/SpaceAllocation.cpp`.
 
 ### OS allocation cap (16 MiB)
 
 Each request to the OS in `getFreeCells` is capped at **16 MiB** per call
-(`kMaxBytesPerOSAllocation` in `core/space/ProtoSpace.cpp`).  The number of
+(`kMaxBytesPerOSAllocation` in `core/space/SpaceAllocation.cpp`).  The number of
 blocks requested is computed from `blocksPerAllocation` and the current
 policy (single-threaded vs multi-threaded batch size), then clamped so
 that `blocksToAllocate * sizeof(BigCell)` does not exceed 16 MiB.  This
@@ -1065,7 +1065,7 @@ long critical sections when chaining cells under the global lock.
 Since 2.10.0.  Design and decisions:
 [specs/2026-10-02-adaptive-heap-controller-design.md](specs/2026-10-02-adaptive-heap-controller-design.md).
 Code: `core/gc/AdaptiveHeap.h`, `core/gc/AdaptiveHeap.cpp`, and the hooks in
-`core/space/ProtoSpace.cpp` and `ProtoContext::heapLimitCheckpoint`.
+`core/space/SpaceAllocation.cpp`, `core/space/SpaceCollector.cpp` and `ProtoContext::heapLimitCheckpoint`.
 
 A fixed limit is a guess about the program's working set: too tight gives
 collection storms or a false out-of-memory, too loose lets a small program
@@ -1737,7 +1737,7 @@ guarantee:
 2. **Latency benchmark harness** — measure the actual STW window
    distribution under representative workloads with
    `PROTOCORE_GC_PROFILE=1` (the per-cycle instrumentation already
-   exists in `core/space/ProtoSpace.cpp`).  Convert the table above's
+   exists in `core/space/SpaceCollector.cpp`).  Convert the table above's
    estimates into measured p50/p99/p999 figures.
 
 Neither is required for correctness; both would let the project make

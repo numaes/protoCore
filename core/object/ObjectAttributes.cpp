@@ -766,7 +766,7 @@ namespace proto
      * For the handle of a mutable object (mutable_ref > 0) it records the
      * mutable_ref, so that the collector releases the object's entry in
      * mutableRoot after sweep (releaseFinalizedMutableEntries in
-     * ProtoSpace.cpp).  State cells are always built with mutable_ref 0 and
+     * core/space/SpaceCollector.cpp).  State cells are always built with mutable_ref 0 and
      * every handle gets its own ref, so only the handle records it.
      *
      * Following the finalizer contract (Cell::finalize) it neither allocates

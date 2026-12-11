@@ -64,7 +64,7 @@ namespace {
 // context that allocated it hands its young generation to the space - a live
 // context's young chain is never a candidate, which is exactly why the field
 // failures needed producers that end a turn.  `submitYoungGeneration` is the
-// lock-free primitive behind that hand-off (core/space/ProtoSpace.cpp), so the hook
+// lock-free primitive behind that hand-off (core/space/SpaceCollector.cpp), so the hook
 // calls it directly on a context the test owns: same effect as a producer
 // ending its turn, without destroying a ProtoContext inside the window (that
 // destructor takes ProtoSpace::globalMutex, which the window must not).
@@ -189,7 +189,7 @@ bool waitForIdleCollector(ProtoSpace& space, ProtoContext* ctx) {
 //--------------------------------------------------------------------------
 // A Cell with no references whose finalize override records that the sweep
 // reclaimed it.  finalize is called from exactly one place - the sweep's inner
-// loop, on a cell found unreachable (core/space/ProtoSpace.cpp) - so a non-zero
+// loop, on a cell found unreachable (core/space/SpaceCollector.cpp) - so a non-zero
 // `finalized` is a direct statement that the collector freed a cell that was
 // still an element of the list `takeAll` returned.  Recording a number in
 // collector bookkeeping is what the finalizer contract

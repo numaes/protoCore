@@ -48,11 +48,11 @@ no sawtooth, no decay, no trimming.  Three facts in the code make this exact:
 
 * `heapSize` — the count of `Cell`s obtained from the OS — is incremented in
   exactly one place, when `getFreeCells` grows the heap
-  (`core/space/ProtoSpace.cpp:1797`).  Nothing ever decrements it.
+  (`ProtoSpace::getFreeCells`, `core/space/SpaceAllocation.cpp`).  Nothing ever decrements it.
 * No code frees an OS allocation.  `getFreeCells` calls `posix_memalign` for
   `blocksToAllocate * sizeof(BigCell)` and chains the block into cells.  Since
   2.14.5 it also records the block's base address in a process-wide list that
-  is never destroyed (`retainedHeapBlocks` in `core/space/ProtoSpace.cpp`), so that
+  is never destroyed (`retainedHeapBlocks` in `core/space/SpaceAllocation.cpp`), so that
   retained memory is reachable memory: a runtime's AddressSanitizer run with
   leak detection reports its own leaks, not protoCore's heap
   ([TESTING.md](TESTING.md) § "LeakSanitizer").  Before 2.14.5 only the cell
@@ -90,7 +90,7 @@ than a guess.
 
 `ProtoSpace::setHeapLimits(softCells, hardCells)` fixes a space's ceiling in
 `Cell`s (`headers/protoCore.h:2043`, implementation
-`core/space/ProtoSpace.cpp:1820-1830`; also settable at startup with
+`ProtoSpace::setHeapLimits` in `core/space/SpaceAllocation.cpp`; also settable at startup with
 `PROTOCORE_HEAP_LIMIT_CELLS`, see [../README.md](../README.md) § "Runtime
 Configuration").  `heapSize` never crosses `maxHeapSize` for ordinary mutator
 allocations; a thread that would cross it waits for reclamation, and two
@@ -149,7 +149,7 @@ made with a **null `ProtoContext`** becomes perennial:
 The consequences follow mechanically.  The cell belongs to no space; it is on
 no thread freelist and in no context's young generation, so it never reaches
 `dirtySegments` and the sweep never examines it; no root scan needs to reach
-it; `heapSize` does not count it (`core/space/ProtoSpace.cpp:1797` is the only
+it; `heapSize` does not count it (`getFreeCells` in `core/space/SpaceAllocation.cpp` is the only
 increment, and it is on the `getFreeCells` path this allocation never takes);
 and nothing frees it — not collection, not `~ProtoSpace`.
 
@@ -324,11 +324,11 @@ The cell is 64 bytes.  What it refers to may be a gigabyte, and **that memory
 is invisible to every protoCore mechanism**:
 
 * it does not count toward a heap limit, because the only thing counted is
-  cells obtained by `getFreeCells` (`core/space/ProtoSpace.cpp:1797`) and `size` is
+  cells obtained by `getFreeCells` (`core/space/SpaceAllocation.cpp`) and `size` is
   never added to anything;
 * it creates no collection pressure — nothing about its size influences the GC
   trigger, which looks only at the cell free ratio
-  (`ProtoSpace::triggerGC`, `core/space/ProtoSpace.cpp:1865-1879`);
+  (`ProtoSpace::triggerGC`, `core/space/SpaceCollector.cpp`);
 * it does not appear in `heapSize` or in the cycle statistics
   (`reclaimedLastCycle`, `gcCycleCount`, `headers/protoCore.h:2251`,
   `headers/protoCore.h:2274`), which count cells;
@@ -346,7 +346,7 @@ it.
 ### The most protoCore can offer is the finalizer
 
 When the wrapping cell is found unreachable, the sweep calls its finalizer
-(`core/space/ProtoSpace.cpp:843-847`).  For a `ProtoExternalBuffer` protoCore
+(`core/gc/Sweep.cpp`).  For a `ProtoExternalBuffer` protoCore
 performs the release itself — `finalize` frees the segment
 (`core/external/ProtoExternalBuffer.cpp:60-65`).  For a `ProtoExternalPointer` it calls
 the callback the embedder supplied (`core/external/ProtoExternalPointer.cpp:49-53`).
@@ -382,7 +382,7 @@ Two further limits follow from *when* a finalizer runs:
 * It runs only for a cell that actually reaches a sweep as unreachable.  A
   perennial wrapper is never swept, so its finalizer never runs; and nothing
   runs finalizers at process exit — `~ProtoSpace`
-  (`core/space/ProtoSpace.cpp:1325`) does not sweep.  External memory still held at
+  (`core/space/ProtoSpace.cpp`) does not sweep.  External memory still held at
   shutdown is released by the operating system tearing the process down, not by
   protoCore.
 
@@ -419,7 +419,7 @@ own external total, and has three things to do with it:
    the size, the sharing and the lifetime.  Keep the total, and include it in
    the sizing rule as its own term.
 2. **Advise the collector.** `ProtoSpace::triggerGC()`
-   (`headers/protoCore.h:2021`, `core/space/ProtoSpace.cpp:1865-1879`) is advisory: it
+   (`headers/protoCore.h:2021`, `core/space/SpaceCollector.cpp`) is advisory: it
    notifies the collector when fewer than 20% of the heap's cells are free (or
    when a cycle is already under way), and otherwise does nothing at all.
    An embedder that has just dropped many wrappers may call it to bring the

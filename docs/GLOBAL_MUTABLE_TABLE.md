@@ -118,7 +118,7 @@ handle was therefore freed one link per cycle, and a cycle among mutable
 objects was never freed.
 
 **Rule.** A state is live only while the mark reaches its handle. When the
-mark reaches a mutable handle (`Marker::scan`, core/space/ProtoSpace.cpp), it marks
+mark reaches a mutable handle (`Marker::scan`, core/space/SpaceCollector.cpp), it marks
 the state that the handle's ref names in the table snapshot taken at the
 pause (`gcMutableSnapshot`), never in the live table. The shard trees' own
 nodes are marked without their values. A dead chain or cycle of mutable

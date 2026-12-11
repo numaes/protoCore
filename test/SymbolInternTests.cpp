@@ -192,7 +192,7 @@ TEST(SymbolIntern, AFreshNameIsInternedOnceAndStaysCanonical) {
 // same 2000 names once per case.
 //
 // ProtoSpace teardown does not free its cell heap (nothing frees the blocks from
-// core/space/ProtoSpace.cpp's only cell-block allocation), so every space construction
+// core/space/SpaceAllocation.cpp's only cell-block allocation), so every space construction
 // costs tens of megabytes of resident memory whatever this test does.  A flat
 // "grew less than 1 MB" bound would therefore measure the space, not the
 // interning.  The test measures the SPACE FLOOR first — five spaces that intern

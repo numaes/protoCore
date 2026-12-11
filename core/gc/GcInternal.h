@@ -15,7 +15,7 @@ namespace proto {
 #ifdef PROTOCORE_GC_INSTRUMENT
     // Mutator-side counters of the GC profile (PROTOCORE_GC_PROFILE=1),
     // compiled in only with -DPROTOCORE_GC_INSTRUMENT=ON.  Process-wide,
-    // summed over all mutator threads; defined in core/space/ProtoSpace.cpp.
+    // summed over all mutator threads; defined in core/space/SpaceCollector.cpp.
     namespace gcprof {
         // Time mutator threads spent parked for a stop-the-world, from the
         // moment each parked until the world resumed (includes waiting for
@@ -53,7 +53,8 @@ namespace proto {
      *
      * The only caller is the exiting-thread release path in core/space/Thread.cpp;
      * it lives here rather than in that file so that the freelist internals
-     * (FreeChunk, publishFreeChunk) stay inside core/space/ProtoSpace.cpp.
+     * (FreeChunk, publishFreeChunk) stay with the allocator
+     * (core/space/SpaceAllocation.cpp, core/gc/Sweep.h).
      */
     proto_ulong returnUnusedCellBatch(ProtoSpace* space, Cell* head);
 }

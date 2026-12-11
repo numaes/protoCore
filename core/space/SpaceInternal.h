@@ -441,6 +441,10 @@ namespace proto {
      */
     void releaseThreadWalkPins(ProtoSpace* space);
 
+    /** Body of a space's collector thread (core/space/SpaceCollector.cpp),
+     *  started by the ProtoSpace constructor. */
+    void gcThreadLoop(ProtoSpace* space);
+
     /**
      * RAII pin of one object in this thread's walk-pin root set
      * (ProtoSpaceImplementation::walkPins) for the duration of a walk that

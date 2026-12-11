@@ -73,6 +73,8 @@ add_library(protoCore SHARED
     core/object/ObjectInheritance.cpp
     core/module/ProviderRegistry.cpp
     core/space/ProtoSpace.cpp
+    core/space/SpaceCollector.cpp
+    core/space/SpaceAllocation.cpp
     core/gc/ProtoRootSet.cpp
     core/space/ProtoException.cpp
     core/keyed/ProtoSparseList.cpp

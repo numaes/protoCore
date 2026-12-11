@@ -267,7 +267,7 @@ proto::proto_ulong tableEntries(ProtoSpace& space)
 
 // AN ACYCLIC MUTABLE DRAINS.  table -> V, V does not reach H, nobody else holds
 // H: H is unreachable, swept, finalized, and Phase 5b releases its entry
-// (core/space/ProtoSpace.cpp:992-1000).
+// (core/space/SpaceCollector.cpp, gcThreadLoop Phase 5b).
 //
 // The verdict is stated against the number of entries the workload created, not
 // against `> 0`.  The tolerance is the documented lag of the release: a handle
@@ -381,7 +381,7 @@ TEST(MutableCycleDetector, ReachableCyclicMutablesAreKeptAndReported)
 // entry into the shard (core/object/ObjectAttributes.cpp, ProtoObject::setAttribute).  So a never-written
 // mutable originates no marking and cannot be in a cycle -- which is also why a
 // bare `ProtoSpace` reports zero handles even though `objectPrototype` is
-// created mutable (core/space/ProtoSpace.cpp:1228): protoCore's bootstrap never
+// created mutable (core/space/ProtoSpace.cpp, the constructor): protoCore's bootstrap never
 // writes to it.  The embedder's first `setAttribute` on it is what puts it in
 // the table.
 TEST(MutableCycleDetector, AnEntryAppearsOnTheFirstWriteNotAtCreation)
