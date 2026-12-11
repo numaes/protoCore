@@ -37,18 +37,20 @@ Plan:
       the umbrella.  Build + ctest.
 - [x] 4. Tests, conformance, performance and examples include family headers
       (or only protoCore.h where they need nothing internal).  Build + ctest.
-- [ ] 5. Split ProtoSpace.cpp (GC loop, allocation, mutable table,
+- [x] 5. Split ProtoSpace.cpp (GC loop, allocation, mutable table,
       prototypes) and ProtoObject.cpp (type dispatch, attributes,
       inheritance) by responsibility; shared hot inline helpers go to the
       family header.  Build + ctest; check with nm/objdump that the hot
       helpers are still inlined.
-- [ ] 6. Delete proto_internal.h; static rules in
-      scripts/conformance/check_static.py (protoCore.h includes nothing under
-      core/, no file includes proto_internal.h); DESIGN.md rule 4 rewritten.
-- [ ] 7. Final checks once: full ctest, ASan + TSan builds of the suite,
+- [x] 6. Delete proto_internal.h; static rules (protoCore.h includes nothing
+      under core/, no file includes proto_internal.h); DESIGN.md rule 4
+      rewritten.  The rules went to a new scripts/check_internal_headers.py
+      (ctest static.internal_header_layout), not to
+      scripts/conformance/check_static.py, which checks embedder code.
+- [x] 7. Final checks once: full ctest, ASan + TSan builds of the suite,
       benchmarks A/B against the baseline with an A/A control and a fresh
       library copy per run (perf stat -r 3 cycles).
-- [ ] 8. Review section below; commits one per step (one per family where
+- [x] 8. Review section below; commits one per step (one per family where
       the step is per family).
 
 ## Review (phase 1)
@@ -63,6 +65,47 @@ baseline after each step):
   functions changed: fewer declarations in the TU change GCC's inlining
   decisions.  applySingleAttributeWrite is on the attribute write path:
   measure it in step 7 (mutable_access, object_access benchmarks).
+- Step 5a (ProtoObject.cpp -> ObjectAttributes / ObjectInheritance /
+  ProtoObject): the first cut lost inlining of the object cell constructors,
+  ProtoObjectCell::addParent/asObject and isCellPointer/asCellPointer in
+  clone, newChild, setParents, getHash and processReferences.  Fixed by
+  moving them inline to ObjectInternal.h / BaseInternal.h
+  (isCellPointerFast, asCellPointerFast).  Residual: compare/partialCompare
+  on wrapper objects call getAttribute (already out of line 56 times
+  elsewhere), addParentInternal calls isCell, processOwnAttributes calls
+  isCellPointer once per walk.
+- Step 5b (ProtoSpace.cpp -> ProtoSpace / SpaceCollector / SpaceAllocation):
+  getFreeCells and returnUnusedCellBatch lost the free-chunk helpers; fixed
+  by making them inline in core/gc/Sweep.h.  Residual: on the collector
+  thread, Marker::reportMutableState is called out of line from
+  gcThreadLoop.  Measure in step 7.
+
+Step 7 results (2026-12-11):
+- Release ctest 902/902 (901 + static.internal_header_layout).
+- ASan (detect_leaks=1) 892/892 and TSan 892/892, CI flags and exclusions
+  (clock-dependent cases excluded as in ci.yml; skips are the suite's own).
+- Benchmarks, base 608b8f81 (A1, A2) vs phase 1 (B), interleaved, fresh
+  library and binary copy per run, perf stat -r 3 cycles, median of rounds.
+  Every benchmark's self-reported work is identical across variants.
+
+  | benchmark            | A/A    | B vs A | B instr. |
+  |----------------------|--------|--------|----------|
+  | object_access        | -1.7 % | -4.0 % | -0.1 %   |
+  | mutable_access       | -4.6 % | -0.6 % | +0.1 %   |
+  | attribute_lookup     | +1.1 % | +1.4 % | +0.1 %   |
+  | list (8 rounds)      | +1.6 % | -1.3 % | --       |
+  | sparse_list          | -7.5 % | -2.5 % | -0.0 %   |
+  | string_concat        | +1.2 % | -0.4 % | -0.2 %   |
+  | concurrent_append    | +3.4 % | -3.7 % | -7.4 %   |
+  | sweep_contention     | +3.5 % | -2.3 % | -6.6 %   |
+  | walk_pin (8 rounds)  | +0.8 % | +0.2 % | --       |
+
+  Every B-vs-A difference is inside the A/A band of its benchmark: no
+  measurable change.  The first list run (+8.4 %) was a 17 ms program
+  dominated by startup; 8 rounds put it at -1.3 % with A/A +1.6 %.  The
+  instruction drop in concurrent_append and sweep_contention (-7 %) is the
+  collector/sweep path (publishFreeChunk now inlined in the sweep); it does
+  not show in cycles beyond noise.  Not claimed as a gain.
 
 # Unmanaged-scope wakeup and block-copy toStdString (3.3.1) -- branch perf/unmanaged-scope-tostdstring
 
