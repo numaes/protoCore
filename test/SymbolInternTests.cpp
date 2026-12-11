@@ -22,7 +22,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/string/StringInternal.h"
 
 #include <atomic>
 #include <cstdio>

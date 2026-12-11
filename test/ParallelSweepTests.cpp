@@ -12,7 +12,11 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/gc/GcInternal.h"
+#include "../core/object/ObjectInternal.h"
+#include "../core/keyed/KeyedInternal.h"
+#include "../core/space/SpaceInternal.h"
 #include "../core/gc/AdaptiveHeap.h"
 #include "../core/gc/Sweep.h"
 #include "SanitizerSupport.h"

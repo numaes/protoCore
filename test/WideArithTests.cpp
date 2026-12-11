@@ -33,7 +33,8 @@
 // Integer::modulo).
 
 #include <gtest/gtest.h>
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/numeric/NumericInternal.h"
 #include "../core/numeric/WideArith.h"
 
 #include <cstdint>

@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/concurrent/ConcurrentInternal.h"
+#include "../core/gc/BigCell.h"
 
 #include <algorithm>
 #include <cstdint>

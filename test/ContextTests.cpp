@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h" // For internal class access
+#include "../core/base/BaseInternal.h"
+#include "../core/space/SpaceInternal.h"
 #include <stdexcept>
 
 using namespace proto;

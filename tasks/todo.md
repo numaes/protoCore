@@ -35,7 +35,7 @@ Plan:
       update CMakeLists.txt.  Build + ctest.
 - [x] 3. Each core .cpp includes only the family headers it needs instead of
       the umbrella.  Build + ctest.
-- [ ] 4. Tests, conformance, performance and examples include family headers
+- [x] 4. Tests, conformance, performance and examples include family headers
       (or only protoCore.h where they need nothing internal).  Build + ctest.
 - [ ] 5. Split ProtoSpace.cpp (GC loop, allocation, mutable table,
       prototypes) and ProtoObject.cpp (type dispatch, attributes,

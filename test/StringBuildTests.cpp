@@ -24,7 +24,8 @@
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
 #include "SanitizerSupport.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/string/StringInternal.h"
 
 #include <cstdint>
 #include <cstdio>

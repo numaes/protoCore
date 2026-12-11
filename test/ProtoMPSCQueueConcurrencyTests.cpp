@@ -14,7 +14,7 @@
 #include <gtest/gtest.h>
 #include "ClockDependent.h"
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
 
 #include <atomic>
 #include <algorithm>

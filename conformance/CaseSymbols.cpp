@@ -27,7 +27,7 @@
 // is what makes this bug so hard to see: a 5-byte key works, a 7-byte key does
 // not, and nothing errors.
 #include "Cases.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
 
 #include <string>
 

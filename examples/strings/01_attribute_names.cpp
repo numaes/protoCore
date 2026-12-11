@@ -10,7 +10,8 @@
 //     inline string, whichever way it was built.
 // Checks print ok / FAIL, so the example runs as a test.
 #include "protoCore.h"
-#include "proto_internal.h"   // isInlineString, only to show the representation
+#include "../../core/base/BaseInternal.h"
+#include "../../core/string/StringInternal.h"
 
 #include <cstdio>
 #include <cstdlib>
