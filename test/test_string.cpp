@@ -3,7 +3,8 @@
 #include <chrono>
 #include <vector>
 #include "protoCore.h"
-#include "proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/string/StringInternal.h"
 
 using namespace proto;
 
@@ -144,7 +145,7 @@ TEST_F(StringTest, EqualContentHashesEqualWhateverTheRepresentation) {
 
 // ===== StringAVLTest ========================================================
 // Tests for the new AVL-based string implementation.
-// These tests use internal classes directly via proto_internal.h.
+// These tests use internal classes directly via the family headers under core/.
 
 class StringAVLTest : public ::testing::Test {
 protected:

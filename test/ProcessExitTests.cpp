@@ -27,8 +27,9 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../core/AdaptiveHeap.h"
-#include "../headers/proto_internal.h"
+#include "../core/gc/AdaptiveHeap.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/space/SpaceInternal.h"
 
 #include <atomic>
 #include <chrono>

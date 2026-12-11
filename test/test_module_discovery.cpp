@@ -85,7 +85,7 @@ TEST_F(ModuleDiscoveryTest, ResolutionChain_GetReturnsNonEmpty) {
 }
 
 // The default chain starts with "." on every platform; the system directories
-// after it are the platform's (core/ProtoSpace.cpp buildDefaultResolutionChain).
+// after it are the platform's (core/space/ProtoSpace.cpp buildDefaultResolutionChain).
 TEST_F(ModuleDiscoveryTest, ResolutionChain_DefaultEntriesPerPlatform) {
 #if defined(_WIN32)
     const std::vector<std::string> expected = {".", "C:\\Program Files\\proto\\lib"};

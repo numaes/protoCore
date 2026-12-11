@@ -19,7 +19,7 @@ The code base follows these rules:
 
 1.  **Public API vs. Internal Implementation**:
     *   The public-facing API is defined in `headers/protoCore.h`. These classes (e.g., `ProtoObject`, `ProtoList`) are opaque "handles" for users of the library.
-    *   The internal implementation classes are defined in `headers/proto_internal.h` and always have the `Implementation` suffix (e.g., `ProtoListImplementation`). These classes inherit from `Cell` and contain the actual data and logic.
+    *   The internal implementation classes are defined in the family headers `core/<family>/<Family>Internal.h` (see rule 4) and always have the `Implementation` suffix (e.g., `ProtoListImplementation`). These classes inherit from `Cell` and contain the actual data and logic.
     *   Public API methods are, as a rule, non-virtual "trampoline" functions implemented in `core/`, which delegate the call to the corresponding internal implementation class. The exceptions are the `static inline` helpers for embedders (see "Public Inline Helpers for Embedders" below) and abstract interfaces that embedders implement, such as `ModuleProvider`.
 
 2.  **Casting and Type Conversion**:
@@ -31,8 +31,12 @@ The code base follows these rules:
     *   Internal implementation methods that are part of the public API's implementation are prefixed with `impl` (e.g., `myListImpl->implGetSize(context)`).
 
 4.  **File Structure**:
-    *   The implementation for a public class `ProtoFoo` and its internal counterpart `ProtoFooImplementation` normally resides in `core/ProtoFoo.cpp` (some files group related code, such as `core/Thread.cpp`).
-    *   Internal class definitions belong in `headers/proto_internal.h`; the module system keeps its internal declarations in `core/ModuleCache.h` and `core/ModuleProvider.h`.
+    *   The code is grouped by type family, one directory per family under `core/`: `base` (tags, `Cell`, `toImpl`, primitives shared by everyone), `gc`, `object`, `numeric`, `external`, `string`, `list`, `keyed`, `concurrent`, `space` and `module`.
+    *   Each family declares its internal classes in its own header, `core/<family>/<Family>Internal.h`, which includes `core/base/BaseInternal.h` and only the other family headers it is allowed to (`space` may include `object`). `core/gc/BigCell.h`, the union of every cell type, is the one header that includes all families. There is no umbrella header: a translation unit includes the family headers it uses.
+    *   The implementation of a public class `ProtoFoo` and of `ProtoFooImplementation` lives in its family directory, normally `core/<family>/ProtoFoo.cpp`. A large class is split by responsibility instead (for example `core/object/ObjectAttributes.cpp`, `ObjectInheritance.cpp` and `ProtoObject.cpp`; `core/space/ProtoSpace.cpp`, `SpaceCollector.cpp` and `SpaceAllocation.cpp`).
+    *   When such a split separates a hot caller from a small callee, the callee moves to a header as an inline function (a family header, or a private header of the family such as `core/object/ObjectMutableState.h`) rather than becoming a call across translation units: the library is built without LTO.
+    *   Private headers of a family (e.g. `core/module/ModuleCache.h`, `core/gc/Sweep.h`) are for that family's own files; code outside `core/` uses them only where `scripts/check_internal_headers.py` lists them, with the reason.
+    *   These rules are checked by `scripts/check_internal_headers.py`, run by ctest as `static.internal_header_layout`.
     *   All public API class declarations **must** be in `headers/protoCore.h`.
 
 ---
@@ -457,7 +461,7 @@ To maximize performance in hot paths (like bytecode dispatchers), `protoCore.h` 
 *   `proto::isSmallInt(obj)` / `proto::asSmallInt(obj)`: tag check and value extraction for signed 54-bit SmallInts.
 *   `proto::smallIntInRange(v)` / `proto::makeSmallInt(v)`: range check and encoding of a SmallInt.
 
-`ProtoContext::safepoint()`, declared in `protoCore.h`, is the cooperative GC check for loops that do not allocate. `isObjectFast(obj)`, a tag check for object handles, is internal (`headers/proto_internal.h`).
+`ProtoContext::safepoint()`, declared in `protoCore.h`, is the cooperative GC check for loops that do not allocate. `isObjectFast(obj)`, a tag check for object handles, is internal (`core/base/BaseInternal.h`).
 
 ---
 

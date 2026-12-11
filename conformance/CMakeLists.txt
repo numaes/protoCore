@@ -1,6 +1,6 @@
 # The embedder conformance suite (P4).
 #
-# Built INSIDE protoCore so its cases can include headers/proto_internal.h,
+# Built INSIDE protoCore so its cases can include the internal family headers under core/,
 # which is not installed (the package ships headers/protoCore.h alone).  The
 # public header uses only public types, so a consumer never needs the internal
 # one.

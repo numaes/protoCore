@@ -10,7 +10,7 @@
 #define PROTO_CORE_CONFORMANCE_SELF_HOST_H
 
 #include "../headers/protoCoreConformance.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
 
 #include <atomic>
 #include <chrono>

@@ -13,7 +13,7 @@ Almost every protoCore API call takes a `ProtoContext*` as its first argument. A
 
 ## Tagged Pointers
 
-A `ProtoObject*` is a 64-bit word. Heap cells are 64-byte aligned, so the low 6 bits of a cell address are always zero; protoCore stores a 6-bit `pointer_tag` in them (`ProtoObjectPointer` in `headers/proto_internal.h`).
+A `ProtoObject*` is a 64-bit word. Heap cells are 64-byte aligned, so the low 6 bits of a cell address are always zero; protoCore stores a 6-bit `pointer_tag` in them (`ProtoObjectPointer` in `core/base/BaseInternal.h`).
 
 | `pointer_tag` | Meaning |
 |---|---|

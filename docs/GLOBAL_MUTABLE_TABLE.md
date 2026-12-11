@@ -57,7 +57,7 @@ processes, which the design below also solves:
 
 ## Design
 
-1. **One table per process.** `globalMutableShards` (core/MultiSpace.cpp)
+1. **One table per process.** `globalMutableShards` (core/space/MultiSpace.cpp)
    holds the 256 shard roots, constant-initialized; the first space installs
    an empty perennial list in each. Every read, write, snapshot and release
    uses it. `ProtoSpace::mutableRoot` stays in the class only to keep the ABI
@@ -118,7 +118,7 @@ handle was therefore freed one link per cycle, and a cycle among mutable
 objects was never freed.
 
 **Rule.** A state is live only while the mark reaches its handle. When the
-mark reaches a mutable handle (`Marker::scan`, core/ProtoSpace.cpp), it marks
+mark reaches a mutable handle (`Marker::scan`, core/space/SpaceCollector.cpp), it marks
 the state that the handle's ref names in the table snapshot taken at the
 pause (`gcMutableSnapshot`), never in the live table. The shard trees' own
 nodes are marked without their values. A dead chain or cycle of mutable
@@ -228,7 +228,7 @@ is left whole.
   one per dead mutable written at least once, stay until nothing scanned
   reaches them.
 - **States only.** Every state is a plain `ProtoObjectCell` built by the
-  writers in `core/ProtoObject.cpp`. A value of any other kind would be kept
+  writers in `core/object/ObjectAttributes.cpp` and `core/object/ObjectInheritance.cpp`. A value of any other kind would be kept
   whole, as a root would keep it; none exists.
 
 Regression test: `MutableStatesNotRoots.OldTableVersionsNeverKeepReusedCells`.

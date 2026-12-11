@@ -12,7 +12,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/string/StringInternal.h"
 
 #include <atomic>
 #include <cstdio>
@@ -302,7 +303,7 @@ TEST(GlobalInterning, ASecondSpaceInternsNothingItsPredecessorAlreadyDid) {
 // protoScala/docs/platform/GLOBAL-INTERNING-SPEC.md section 2.4 and D5.
 //
 // MUTATION THAT MUST TURN THIS RED: replace `context->space->tupleInterner` in
-// ProtoTupleImplementation's interning path (core/ProtoTuple.cpp) with a
+// ProtoTupleImplementation's interning path (core/list/ProtoTuple.cpp) with a
 // process-global singleton.  The two addresses then coincide, which is exactly
 // the cross-space coupling D5 declines.
 TEST(GlobalInterning, TupleInternerStaysPerSpace) {

@@ -1,5 +1,5 @@
 // SymbolTrieTests.cpp -- the lock-free, write-once symbol trie
-// (core/SymbolTable.cpp).
+// (core/string/SymbolTable.cpp).
 //
 // The process-wide table is shared by every test of this process, so tests
 // that force degenerate hashes build private tables (SymbolTable(mix)).  A
@@ -8,7 +8,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/string/StringInternal.h"
 
 #include <atomic>
 #include <cstdio>

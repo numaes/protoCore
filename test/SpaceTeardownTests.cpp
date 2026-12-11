@@ -19,8 +19,9 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
-#include "../core/Sweep.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/space/SpaceInternal.h"
+#include "../core/gc/Sweep.h"
 
 #include <atomic>
 #include <chrono>

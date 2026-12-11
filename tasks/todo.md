@@ -1,3 +1,112 @@
+# protoCore 4, phase 1: family headers and core/ directories (3.7.0) -- branch refactor/phase1-family-headers
+
+Spec: "protoCore 4: reestructuracion interna y abstracciones nuevas" (Claude Doc,
+section 6; phases table in section 9).  Phase 1 is mechanical: files move and
+proto_internal.h is cut into one header per family, without changing a line of
+logic.  Phases 1-3 ship as 3.7.x (no ABI change: proto_internal.h is not
+installed and protoCore.h only forward-declares Cell/BigCell).
+
+Decisions taken here (not spelled out in the spec):
+- A `core/base/` family holds what every family needs today: platform shims,
+  the tagged-pointer union and tag constants, ExpectedTag/toImpl, CellType and
+  Cell.  It is the seed of view 2 (protoCoreSPI.h) in phase 2.
+- RangeIterator goes to numeric; ReturnReference, the per-thread caches and
+  ProtoSpaceImplementation to space; AttributeCacheEntry and
+  MutableValueCacheEntry to object; computeContentHash to string.
+- The static_assert list at the end of proto_internal.h is split: each family
+  header ends with the asserts of its own cell types.  BigCell stays in
+  core/gc/ and includes every family (phase 3 removes it).
+- Family headers include each other where a complete type is needed; the
+  rule "a family includes no other family" belongs to phases 2-3 (through
+  view 2) and is not enforced yet.
+- Inline helpers that are local to ProtoObject.cpp / ProtoSpace.cpp and used on
+  hot paths (resolveMutableState, getShapeCache, ...) move to the family header
+  when the .cpp is split, never to another .cpp (no LTO in the build).
+
+Plan:
+- [x] 0. Baseline: Release build of 608b8f81 in worktrees/protocore-phase1-base,
+      full ctest (901/901, 32 s).  Benchmark numbers are taken in step 7,
+      interleaved with the branch build.
+- [x] 1. Cut proto_internal.h into core/<family>/<Family>Internal.h (base, gc,
+      space, object, numeric, list, keyed, string, external, concurrent,
+      module); proto_internal.h becomes an umbrella that includes them all.
+      Build + ctest.
+- [x] 2. Move the .cpp/.h files of core/ into their family directories and
+      update CMakeLists.txt.  Build + ctest.
+- [x] 3. Each core .cpp includes only the family headers it needs instead of
+      the umbrella.  Build + ctest.
+- [x] 4. Tests, conformance, performance and examples include family headers
+      (or only protoCore.h where they need nothing internal).  Build + ctest.
+- [x] 5. Split ProtoSpace.cpp (GC loop, allocation, mutable table,
+      prototypes) and ProtoObject.cpp (type dispatch, attributes,
+      inheritance) by responsibility; shared hot inline helpers go to the
+      family header.  Build + ctest; check with nm/objdump that the hot
+      helpers are still inlined.
+- [x] 6. Delete proto_internal.h; static rules (protoCore.h includes nothing
+      under core/, no file includes proto_internal.h); DESIGN.md rule 4
+      rewritten.  The rules went to a new scripts/check_internal_headers.py
+      (ctest static.internal_header_layout), not to
+      scripts/conformance/check_static.py, which checks embedder code.
+- [x] 7. Final checks once: full ctest, ASan + TSan builds of the suite,
+      benchmarks A/B against the baseline with an A/A control and a fresh
+      library copy per run (perf stat -r 3 cycles).
+- [x] 8. Review section below; commits one per step (one per family where
+      the step is per family).
+
+## Review (phase 1)
+
+Code generation watch (compare `nm -S` of libprotoCore.so against the
+baseline after each step):
+- Steps 1-2: not compared (the umbrella keeps every TU's declarations).
+- Step 3: .text +832 bytes.  Only two TUs changed code: ProtoObject.cpp
+  (applySingleAttributeWrite 4241 -> 4408 bytes; the ProtoAttrLeafCell
+  constructor is now inlined there, its .localalias is gone) and
+  MutableCycles.cpp (Scan::childrenOf 8362 -> 8958).  No source line of those
+  functions changed: fewer declarations in the TU change GCC's inlining
+  decisions.  applySingleAttributeWrite is on the attribute write path:
+  measure it in step 7 (mutable_access, object_access benchmarks).
+- Step 5a (ProtoObject.cpp -> ObjectAttributes / ObjectInheritance /
+  ProtoObject): the first cut lost inlining of the object cell constructors,
+  ProtoObjectCell::addParent/asObject and isCellPointer/asCellPointer in
+  clone, newChild, setParents, getHash and processReferences.  Fixed by
+  moving them inline to ObjectInternal.h / BaseInternal.h
+  (isCellPointerFast, asCellPointerFast).  Residual: compare/partialCompare
+  on wrapper objects call getAttribute (already out of line 56 times
+  elsewhere), addParentInternal calls isCell, processOwnAttributes calls
+  isCellPointer once per walk.
+- Step 5b (ProtoSpace.cpp -> ProtoSpace / SpaceCollector / SpaceAllocation):
+  getFreeCells and returnUnusedCellBatch lost the free-chunk helpers; fixed
+  by making them inline in core/gc/Sweep.h.  Residual: on the collector
+  thread, Marker::reportMutableState is called out of line from
+  gcThreadLoop.  Measure in step 7.
+
+Step 7 results (2026-12-11):
+- Release ctest 902/902 (901 + static.internal_header_layout).
+- ASan (detect_leaks=1) 892/892 and TSan 892/892, CI flags and exclusions
+  (clock-dependent cases excluded as in ci.yml; skips are the suite's own).
+- Benchmarks, base 608b8f81 (A1, A2) vs phase 1 (B), interleaved, fresh
+  library and binary copy per run, perf stat -r 3 cycles, median of rounds.
+  Every benchmark's self-reported work is identical across variants.
+
+  | benchmark            | A/A    | B vs A | B instr. |
+  |----------------------|--------|--------|----------|
+  | object_access        | -1.7 % | -4.0 % | -0.1 %   |
+  | mutable_access       | -4.6 % | -0.6 % | +0.1 %   |
+  | attribute_lookup     | +1.1 % | +1.4 % | +0.1 %   |
+  | list (8 rounds)      | +1.6 % | -1.3 % | --       |
+  | sparse_list          | -7.5 % | -2.5 % | -0.0 %   |
+  | string_concat        | +1.2 % | -0.4 % | -0.2 %   |
+  | concurrent_append    | +3.4 % | -3.7 % | -7.4 %   |
+  | sweep_contention     | +3.5 % | -2.3 % | -6.6 %   |
+  | walk_pin (8 rounds)  | +0.8 % | +0.2 % | --       |
+
+  Every B-vs-A difference is inside the A/A band of its benchmark: no
+  measurable change.  The first list run (+8.4 %) was a 17 ms program
+  dominated by startup; 8 rounds put it at -1.3 % with A/A +1.6 %.  The
+  instruction drop in concurrent_append and sweep_contention (-7 %) is the
+  collector/sweep path (publishFreeChunk now inlined in the sweep); it does
+  not show in cycles beyond noise.  Not claimed as a gain.
+
 # Unmanaged-scope wakeup and block-copy toStdString (3.3.1) -- branch perf/unmanaged-scope-tostdstring
 
 From protoClojure's grep investigation (protoClojure branch

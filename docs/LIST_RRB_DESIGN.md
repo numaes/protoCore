@@ -1,7 +1,7 @@
 # ProtoList as an RRB tree — design (November 2026)
 
-Status: **implemented** on branch `perf/list-trie` (`core/ProtoListRrb.h`,
-`core/ProtoListRrb.cpp`), unreleased. Sections 1–7 are the design study that
+Status: **implemented** on branch `perf/list-trie` (`core/list/ProtoListRrb.h`,
+`core/list/ProtoListRrb.cpp`), unreleased. Sections 1–7 are the design study that
 chose the structure and its parameters; section 8 records what the
 implementation changed and section 9 what it measured in the kernel.
 Prototype: `protoCpp` branch `perf/costmodel`, `costmodel/rrb_lab.cpp`.

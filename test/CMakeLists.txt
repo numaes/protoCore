@@ -130,3 +130,13 @@ if(NOT WIN32)
     add_test(NAME integer.small_operations_do_not_allocate COMMAND protocore_int_alloc)
     set_tests_properties(integer.small_operations_do_not_allocate PROPERTIES TIMEOUT 120)
 endif()
+
+# Static rules for the internal header layout (scripts/check_internal_headers.py):
+# protoCore.h includes nothing under core/, proto_internal.h is gone, family
+# headers include only the families they are allowed to, and nothing outside
+# core/ includes a family's private implementation headers.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME static.internal_header_layout
+             COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_internal_headers.py ${PROJECT_SOURCE_DIR})
+endif()

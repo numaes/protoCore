@@ -16,7 +16,7 @@
 //
 // WHY THE FIX IS NOT IN `finalize`
 // -------------------------------
-// The release happens on the exiting thread itself (core/Thread.cpp,
+// The release happens on the exiting thread itself (core/space/Thread.cpp,
 // releaseExitingThread) and, for the std::thread object, in ProtoThread::join.
 // It cannot happen in ProtoThreadImplementation::finalize: that runs on the GC
 // thread inside the sweep, where docs/GarbageCollector.md section 7 forbids
@@ -32,7 +32,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/space/SpaceInternal.h"
 #include "CycleDriver.h"
 
 #include <atomic>
@@ -226,7 +227,7 @@ TEST(ThreadExitRelease, AJoinedThreadHoldsNoneOfItsResources) {
 // Threads that leave `space->threads` at the same moment.
 //
 // Every exiting thread removes itself from the immutable threads list with a
-// rebuild-outside-the-lock / swap-under-the-lock loop (core/Thread.cpp,
+// rebuild-outside-the-lock / swap-under-the-lock loop (core/space/Thread.cpp,
 // thread_main).  The rebuild has to start from a snapshot of the list, and that
 // snapshot used to be a plain load of `space->threads` taken without
 // ProtoSpace::globalMutex, while another exiting (or starting) thread was

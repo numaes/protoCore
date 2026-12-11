@@ -94,7 +94,7 @@ public:
      *
      * Do NOT compute it as a delta of `ProtoContext::allocatedCellsCount`.
      * `safepoint()` sets that counter to 0 every time it submits the young
-     * chain (core/ProtoContext.cpp), so the counter is zeroed by the very
+     * chain (core/space/ProtoContext.cpp), so the counter is zeroed by the very
      * mechanism rule 1 audits: a CONFORMING runtime reports a small delta, and
      * an unsigned subtraction underflows into an astronomic one.  Count units
      * of work and multiply by a measured cells-per-unit, or return 0.

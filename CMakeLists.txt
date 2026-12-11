@@ -5,7 +5,7 @@
 # 1. Set minimum required version and project details
 cmake_minimum_required(VERSION 3.16)
 project(protoCore
-    VERSION 3.6.2
+    VERSION 3.7.0
     DESCRIPTION "protoCore - High-Performance Embeddable Dynamic Object System for C++"
     HOMEPAGE_URL "https://github.com/numaes/protoCore"
     LANGUAGES CXX
@@ -54,47 +54,51 @@ endif()
 # Source files are listed explicitly to ensure robustness and prevent issues
 # where newly added files are not automatically detected by the build system.
 add_library(protoCore SHARED
-    core/Cell.cpp
-    core/Double.cpp
-    core/LargeInteger.cpp
-    core/ParentLink.cpp
-    core/ProtoByteBuffer.cpp
-    core/ProtoContext.cpp
-    core/ProtoList.cpp
-    core/ProtoListRrb.cpp
-    core/ModuleCache.cpp
-    core/ModuleProvider.cpp
-    core/ModuleResolver.cpp
-    core/ModuleIdentity.cpp
-    core/ModuleRoots.cpp
-    core/ProtoMethodCell.cpp
-    core/ProtoObject.cpp
-    core/ProviderRegistry.cpp
-    core/ProtoSpace.cpp
-    core/ProtoRootSet.cpp
-    core/ProtoException.cpp
-    core/ProtoSparseList.cpp
-    core/ProtoMap.cpp
-    core/ProtoMPSCQueue.cpp
-    core/ProtoLazyObject.cpp
-    core/ProtoHashedCollection.cpp
-    core/ProtoString.cpp
-    core/SymbolTable.cpp
-    core/NonInternedNames.cpp
-    core/ProtoTuple.cpp
-    core/Thread.cpp
-    core/ThreadStack.cpp
-    core/ProtoExternalPointer.cpp
-    core/ProtoExternalBuffer.cpp
-    core/ProtoSet.cpp
-    core/ProtoMultiset.cpp
-    core/Integer.cpp
-    core/MutableCycles.cpp
-    core/MultiSpace.cpp
-    core/AdaptiveHeap.cpp
-    core/Sweep.cpp
-    core/MarkStack.cpp
-    core/ProtoLinkedList.cpp
+    core/gc/Cell.cpp
+    core/numeric/Double.cpp
+    core/numeric/LargeInteger.cpp
+    core/object/ParentLink.cpp
+    core/external/ProtoByteBuffer.cpp
+    core/space/ProtoContext.cpp
+    core/list/ProtoList.cpp
+    core/list/ProtoListRrb.cpp
+    core/module/ModuleCache.cpp
+    core/module/ModuleProvider.cpp
+    core/module/ModuleResolver.cpp
+    core/module/ModuleIdentity.cpp
+    core/module/ModuleRoots.cpp
+    core/object/ProtoMethodCell.cpp
+    core/object/ProtoObject.cpp
+    core/object/ObjectAttributes.cpp
+    core/object/ObjectInheritance.cpp
+    core/module/ProviderRegistry.cpp
+    core/space/ProtoSpace.cpp
+    core/space/SpaceCollector.cpp
+    core/space/SpaceAllocation.cpp
+    core/gc/ProtoRootSet.cpp
+    core/space/ProtoException.cpp
+    core/keyed/ProtoSparseList.cpp
+    core/keyed/ProtoMap.cpp
+    core/concurrent/ProtoMPSCQueue.cpp
+    core/object/ProtoLazyObject.cpp
+    core/keyed/ProtoHashedCollection.cpp
+    core/string/ProtoString.cpp
+    core/string/SymbolTable.cpp
+    core/string/NonInternedNames.cpp
+    core/list/ProtoTuple.cpp
+    core/space/Thread.cpp
+    core/space/ThreadStack.cpp
+    core/external/ProtoExternalPointer.cpp
+    core/external/ProtoExternalBuffer.cpp
+    core/keyed/ProtoSet.cpp
+    core/keyed/ProtoMultiset.cpp
+    core/numeric/Integer.cpp
+    core/gc/MutableCycles.cpp
+    core/space/MultiSpace.cpp
+    core/gc/AdaptiveHeap.cpp
+    core/gc/Sweep.cpp
+    core/gc/MarkStack.cpp
+    core/list/ProtoLinkedList.cpp
 )
 
 # The ABI version of libprotoCore. It is the single source of truth for the
@@ -161,6 +165,11 @@ add_library(protoCore SHARED
 # 3.6.2 keeps 5.  A patch release: a shape transition table and a name index
 # on long ProtoShape chains, both internal (proto_internal.h).  protoCore.h is
 # byte-identical to 3.6.1.
+#
+# 3.7.0 keeps 5.  An internal restructuring (protoCore 4, phase 1): the
+# internal header is cut into one header per type family under core/, and
+# ProtoObject.cpp / ProtoSpace.cpp are split by responsibility.  No logic
+# changed; protoCore.h changed in comments only.
 set(PROTOCORE_ABI_SOVERSION 5)
 
 # Shared library versioning (version for linker, soversion for ABI)

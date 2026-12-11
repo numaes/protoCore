@@ -12,7 +12,7 @@
 // left the thread out of a stop-the-world whose scan was still running, and
 // the relaxed polls synchronise with nothing.  The thread's first context
 // construction then rewrote ProtoThreadImplementation::context while the
-// collector read it (ThreadSanitizer, core/Thread.cpp implSetCurrentContext
+// collector read it (ThreadSanitizer, core/space/Thread.cpp implSetCurrentContext
 // vs. the Phase 2 thread scan in gcThreadLoop; seen once in CI in
 // ProtoLazyObject.EightThreadsRealiseOneSharedChainUnderCollection).  On a
 // weakly ordered CPU the relaxed poll could even read a stale stwFlag and let
@@ -40,7 +40,7 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
 
 #include <atomic>
 #include <chrono>

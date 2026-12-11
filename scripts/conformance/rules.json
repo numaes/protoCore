@@ -3,12 +3,12 @@
     "Data for scripts/conformance/check_static.py.  The per-function sentinel",
     "table is DATA, not a heuristic, because the conventions genuinely differ",
     "per function and a checker that flagged correct code would train every",
-    "reader to ignore it.  Verified against protoCore/core/ProtoObject.cpp and",
+    "reader to ignore it.  Verified against protoCore/core/object/ObjectAttributes.cpp and",
     "headers/protoCore.h."
   ],
   "attr_sentinel": {
     "getAttribute":          { "absent": "PROTO_NONE", "invalid": "nullptr",
-                               "cite": "core/ProtoObject.cpp:773-781 -- 'nullptr is reserved for invalid input, not missing'" },
+                               "cite": "core/object/ObjectAttributes.cpp, ProtoObject::getAttribute -- nullptr only for invalid input (null receiver, name or context); a missing attribute is PROTO_NONE" },
     "getAttributeOrDefault": { "absent": "PROTO_NONE", "invalid": "nullptr" },
     "getOwnAttribute":       { "absent": "PROTO_NONE", "invalid": "nullptr" },
     "getOwnAttributeDirect": { "absent": "nullptr",    "invalid": "nullptr",

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
 
 class SetTest : public ::testing::Test {
 protected:

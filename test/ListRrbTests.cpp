@@ -1,4 +1,4 @@
-// ListRrbTests.cpp — the RRB form of ProtoList (core/ProtoListRrb.cpp,
+// ListRrbTests.cpp — the RRB form of ProtoList (core/list/ProtoListRrb.cpp,
 // docs/LIST_RRB_DESIGN.md).
 //
 // Every list of more than MAX_INLINE elements that no AVL operand produced is
@@ -13,7 +13,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/list/ListInternal.h"
 #include "ListRrbCheck.h"
 
 #include <algorithm>

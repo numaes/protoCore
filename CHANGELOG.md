@@ -2,6 +2,53 @@
 
 All notable changes to protoCore are documented in this file.
 
+## [3.7.0] - 2026-12-11
+
+Minor release: an internal restructuring, the first phase of the protoCore 4
+plan. **No ABI break: SOVERSION stays 5.** `protoCore.h` changed in comments
+only. A binary built against 3.4.0 or later loads and runs against 3.7.0
+without a rebuild. No logic changed; the code moved.
+
+### Changed
+
+- **`headers/proto_internal.h` is gone.** The internal model is declared in
+  one header per type family, `core/<family>/<Family>Internal.h`: `base`
+  (tags, `Cell`, `toImpl`), `gc`, `object`, `numeric`, `external`, `string`,
+  `list`, `keyed`, `concurrent`, `space` and `module`; `core/gc/BigCell.h`
+  is the one header that includes every family. The header was never
+  installed, but an embedder that compiled against it from a source tree
+  must include the family headers it uses instead.
+- **Source files live in their family's directory** under `core/`, and each
+  translation unit includes only the family headers it uses.
+- **`ProtoObject.cpp` and `ProtoSpace.cpp` are split by responsibility**:
+  `core/object/ObjectAttributes.cpp`, `ObjectInheritance.cpp` and
+  `ProtoObject.cpp` (type dispatch); `core/space/ProtoSpace.cpp` (life of a
+  space), `SpaceCollector.cpp` and `SpaceAllocation.cpp`. The library is
+  built without LTO, so helpers that the new files share on hot paths moved
+  inline into headers; call graphs were compared function by function with
+  3.6.2 so that no mutator path gained a call.
+- **Static layout rules**: `scripts/check_internal_headers.py`, run by ctest
+  as `static.internal_header_layout`, checks that `protoCore.h` includes
+  nothing under `core/`, that nothing includes `proto_internal.h`, that a
+  family header includes only the families it is allowed to, and that code
+  outside `core/` uses no family's private header unless listed with its
+  reason. `DESIGN.md` rule 4 (file structure) describes the layout.
+
+### Performance
+
+No measurable change. Nine benchmarks, 3.6.2 against 3.7.0 interleaved with
+an A/A control and a fresh library copy per run (`perf stat -r 3`, median of
+3-8 rounds): every difference lies inside its benchmark's A/A band
+(object_access -4.0 % with A/A -1.7 %, mutable_access -0.6 % / -4.6 %,
+attribute_lookup +1.4 % / +1.1 %, list -1.3 % / +1.6 %, sparse_list -2.5 % /
+-7.5 %, string_concat -0.4 % / +1.2 %, concurrent_append -3.7 % / +3.4 %,
+sweep_contention -2.3 % / +3.5 %, walk_pin +0.2 % / +0.8 %).
+
+### Verification
+
+Release ctest 902/902; ASan (leak detection on) and TSan 892/892 with the CI
+flags and exclusions.
+
 ## [3.6.2] - 2026-11-24
 
 Patch release. **No ABI break: SOVERSION stays 5.** `protoCore.h` is

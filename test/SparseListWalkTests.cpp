@@ -13,7 +13,7 @@
 // The walk now allocates nothing, holds no critical section across the
 // callback, and pins its receiver in a root set of the space for its duration
 // -- the walking thread's own walk-pin shard (WalkPin and
-// ProtoSpaceImplementation::walkPins, headers/proto_internal.h), so that
+// ProtoSpaceImplementation::walkPins, core/space/SpaceInternal.h), so that
 // concurrent walkers do not serialise on one lock: the critical section used to keep the
 // receiver alive implicitly, and callers rely on that -- the tree that
 // getOwnAttributes() answers for a MUTABLE object is reachable, once a write
@@ -26,7 +26,8 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
-#include "../headers/proto_internal.h"
+#include "../core/base/BaseInternal.h"
+#include "../core/space/SpaceInternal.h"
 
 #include <algorithm>
 #include <atomic>
