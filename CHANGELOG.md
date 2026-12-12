@@ -36,13 +36,29 @@ without a rebuild. No logic changed; the code moved.
 
 ### Performance
 
-No measurable change. Nine benchmarks, 3.6.2 against 3.7.0 interleaved with
-an A/A control and a fresh library copy per run (`perf stat -r 3`, median of
-3-8 rounds): every difference lies inside its benchmark's A/A band
-(object_access -4.0 % with A/A -1.7 %, mutable_access -0.6 % / -4.6 %,
-attribute_lookup +1.4 % / +1.1 %, list -1.3 % / +1.6 %, sparse_list -2.5 % /
--7.5 %, string_concat -0.4 % / +1.2 %, concurrent_append -3.7 % / +3.4 %,
-sweep_contention -2.3 % / +3.5 %, walk_pin +0.2 % / +0.8 %).
+**Corrected 2026-12-12.** As first published, this section said "no
+measurable change". That held for the nine protoCore benchmarks measured
+before the release, but not for one loop measured afterwards:
+
+- **protoCpp's `attr_lookup` is 7.8 % slower in cycles on 3.7.0** (A/A
+  control -2.3 %). It is a loop of `getAttribute` and `Integer::add` through
+  the public API, run as the same binary against both libraries, with a
+  fresh copy per run (`perf stat -r 5`, five rounds). It executes the same
+  instructions on both (to 0.01 %), and its hot functions have the same size
+  in both; only their addresses moved. The cause is where the restructuring
+  placed the code, not the code itself. protoCpp's `multithread_cpu`
+  (+5.7 %, A/A +3.3 %) and `int_sum_loop` (+3.0 %, A/A +2.5 %) are at the
+  edge of their noise; its other three benchmarks are unchanged. Details:
+  protoCpp `RESULTS.md`, "The kernel cost, re-measured against protoCore
+  3.7.0".
+- **protoCore's own benchmarks show no change.** Nine benchmarks, 3.6.2
+  against 3.7.0 interleaved with an A/A control and a fresh library copy per
+  run (`perf stat -r 3`, median of 3-8 rounds). Every difference lies inside
+  its benchmark's A/A band: object_access -4.0 % (A/A -1.7 %),
+  mutable_access -0.6 % (-4.6 %), attribute_lookup +1.4 % (+1.1 %), list
+  -1.3 % (+1.6 %), sparse_list -2.5 % (-7.5 %), string_concat -0.4 %
+  (+1.2 %), concurrent_append -3.7 % (+3.4 %), sweep_contention -2.3 %
+  (+3.5 %), walk_pin +0.2 % (+0.8 %).
 
 ### Verification
 
