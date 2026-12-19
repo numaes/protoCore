@@ -5,7 +5,7 @@
 # 1. Set minimum required version and project details
 cmake_minimum_required(VERSION 3.16)
 project(protoCore
-    VERSION 3.7.0
+    VERSION 3.7.1
     DESCRIPTION "protoCore - High-Performance Embeddable Dynamic Object System for C++"
     HOMEPAGE_URL "https://github.com/numaes/protoCore"
     LANGUAGES CXX
@@ -170,6 +170,10 @@ add_library(protoCore SHARED
 # internal header is cut into one header per type family under core/, and
 # ProtoObject.cpp / ProtoSpace.cpp are split by responsibility.  No logic
 # changed; protoCore.h changed in comments only.
+#
+# 3.7.1 keeps 5.  A patch release: ProtoObject::setAttributes no longer
+# leaves malformed object cells in the young generation.  protoCore.h is
+# byte-identical to 3.7.0.
 set(PROTOCORE_ABI_SOVERSION 5)
 
 # Shared library versioning (version for linker, soversion for ABI)

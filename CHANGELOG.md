@@ -2,7 +2,10 @@
 
 All notable changes to protoCore are documented in this file.
 
-## [Unreleased]
+## [3.7.1] - 2026-12-19
+
+Patch release. **No ABI break: SOVERSION stays 5**, and `protoCore.h` is
+byte-identical to 3.7.0.
 
 ### Fixed
 
