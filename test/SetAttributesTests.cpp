@@ -460,3 +460,63 @@ TEST_F(SetAttributesTest, FreshValuesSurviveCyclesDuringTheCall) {
         EXPECT_EQ(s->compare(ctx, ctx->fromUTF8String(expected.c_str())), 0) << "i=" << i;
     }
 }
+
+// Every object cell a group builds must be well formed on its own: its slots
+// hold what its shape's count says (values for at most 4 attributes, else
+// attribute-tree cells), because the collector traces every cell of a
+// context's young generation, garbage included, and reads the slots of an
+// object cell by its shape.  A group that took an object of 0-3 attributes
+// past 24 used to build one object cell per added name, each with the final
+// shape: the first of them held the values inline under a shape of more than
+// 4 names, and a cycle during the call reported those values as cells
+// ("CRITICAL TAGGED POINTER (Phase4(young)): 0x141", 0x141 being PROTO_NONE;
+// seen in protoBaseST's sim_lessons.st).  The young chain is checked
+// directly, so the test does not depend on when a cycle runs.
+TEST_F(SetAttributesTest, EveryObjectCellOfAGroupMatchesItsShape) {
+    for (const proto_ulong oldCount : {0UL, 1UL, 3UL, 4UL, 5UL, 24UL}) {
+        for (const unsigned added : {21U, 25U, 34U, 150U}) {
+            ProtoContext c(space, ctx, nullptr, nullptr, nullptr, nullptr);
+            const ProtoObject* obj = c.newObject(false);
+            for (proto_ulong i = 0; i < oldCount; ++i)
+                obj = obj->setAttribute(&c, sym("old" + std::to_string(i)), c.fromInteger(static_cast<long long>(i)));
+            std::vector<const ProtoString*> names;
+            std::vector<const ProtoObject*> values;
+            for (unsigned i = 0; i < added; ++i) {
+                names.push_back(sym("new" + std::to_string(i)));
+                // Embedded values (tagged words, like PROTO_NONE = 0x141), so a
+                // value left in a block slot is never a cell.
+                values.push_back(c.fromInteger(1000 + static_cast<long long>(i)));
+            }
+            const ProtoObject* result =
+                obj->setAttributes(&c, added, names.data(), values.data());
+
+            unsigned objectCells = 0;
+            for (const Cell* cell = c.lastAllocatedCell; cell; cell = cell->getNext()) {
+                if (cell->getType() != CellType::Object) continue;
+                const auto* oc = static_cast<const ProtoObjectCell*>(cell);
+                if (!oc->shape || oc->shape->count <= 4) continue;
+                ++objectCells;
+                for (int b = 0; b < 4; ++b) {
+                    const Cell* block = oc->blocks[b];
+                    if (!block) continue;
+                    ASSERT_EQ(reinterpret_cast<uintptr_t>(block) & 0x3F, 0u)
+                        << "old " << oldCount << " added " << added << ": an object cell of "
+                        << oc->shape->count << " attributes holds the word "
+                        << static_cast<const void*>(block) << " in block " << b;
+                    const CellType t = block->getType();
+                    ASSERT_TRUE(t == CellType::AttrLeaf || t == CellType::AttrBranch)
+                        << "old " << oldCount << " added " << added << ": block " << b
+                        << " is a cell of type " << static_cast<int>(t);
+                }
+            }
+            EXPECT_GE(objectCells, 1u);
+            // And the result reads back what was written.
+            for (unsigned i = 0; i < added; ++i)
+                ASSERT_EQ(result->getAttribute(&c, names[i])->asLong(&c),
+                          1000 + static_cast<long long>(i)) << "name " << i;
+            for (proto_ulong i = 0; i < oldCount; ++i)
+                ASSERT_EQ(result->getAttribute(&c, sym("old" + std::to_string(i)))->asLong(&c),
+                          static_cast<long long>(i));
+        }
+    }
+}
