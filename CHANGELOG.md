@@ -2,6 +2,25 @@
 
 All notable changes to protoCore are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **`ProtoObject::setAttributes` left malformed object cells in the young
+  generation** (since 3.6.1). A group that took an object past 24 attributes
+  (for example 0-3 attributes plus 25 or more new ones) built one object cell
+  per added name, each with the final shape. The first of them held the
+  values inline under a shape of more than 4 names. They were garbage, but
+  the collector traces every young cell, and `ProtoObjectCell::processReferences`
+  reads the slots by the shape's count, so a cycle during the call reported
+  the values as cells. With embedded values it aborted with
+  `CRITICAL TAGGED POINTER (Phase4(young)): 0x141` (`0x141` is `PROTO_NONE`;
+  seen about once per 100 runs of a protoBaseST test under load). An
+  untagged object value would have been shaded as a cell at a misaligned
+  address. The path-copy helpers now compute new slots from old ones and
+  build attribute-tree cells only; the group makes one object cell, with its
+  final shape. No API or ABI change.
+
 ## [3.7.0] - 2026-12-11
 
 Minor release: an internal restructuring, the first phase of the protoCore 4

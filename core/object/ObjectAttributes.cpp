@@ -314,42 +314,76 @@ namespace proto
         }
 
         /**
-         * Unrolled path-copy setting slot `offset` to `value` on an object of
-         * `count` attributes and `targetShape` (where `oc` already has the
-         * same tree depth as `count`).
+         * The four slots of an object cell, as a value: the values themselves
+         * for at most 4 attributes, else the top blocks of the attribute tree.
+         * The path-copy helpers below compute new slots from old ones and
+         * build attribute-tree cells only, never an object cell, so a series
+         * of writes (setAttributes) makes ONE object cell, with its final
+         * shape, from the last slots.  Every object cell then holds what its
+         * shape's count says: the collector traces every cell of a context's
+         * young generation, garbage included, and reads an object cell's
+         * slots by its shape (ProtoObjectCell::processReferences reports
+         * blocks as cells when the count exceeds 4).
          */
-        inline const ProtoObjectCell* setSlotAt(ProtoContext* context,
-                                                const ProtoObjectCell* oc,
-                                                const ProtoShape* targetShape,
-                                                proto_ulong count,
-                                                proto_ulong offset,
-                                                const ProtoObject* value) {
+        struct AttrSlots {
+            union {
+                const ProtoObject* values[4];
+                const Cell* blocks[4];
+                uintptr_t raw[4];
+            };
+            explicit AttrSlots(const ProtoObjectCell* oc)
+                : raw{oc->rawSlots[0], oc->rawSlots[1], oc->rawSlots[2], oc->rawSlots[3]} {}
+            AttrSlots(const ProtoObject* v0, const ProtoObject* v1,
+                      const ProtoObject* v2, const ProtoObject* v3)
+                : values{v0, v1, v2, v3} {}
+            AttrSlots(const Cell* b0, const Cell* b1, const Cell* b2, const Cell* b3)
+                : blocks{b0, b1, b2, b3} {}
+        };
+
+        inline const ProtoObjectCell* newObjectCell(ProtoContext* context,
+                                                    const ParentLinkImplementation* parent,
+                                                    const ProtoShape* shape,
+                                                    const AttrSlots& slots) {
+            return new(context) ProtoObjectCell(context, parent, shape,
+                                                slots.raw[0], slots.raw[1], slots.raw[2], slots.raw[3]);
+        }
+
+        /**
+         * Unrolled path-copy setting slot `offset` to `value` in the slots
+         * `in` of an object of `count` attributes (`in` already has the tree
+         * depth of `count`).
+         */
+        inline AttrSlots slotsWithValueAt(ProtoContext* context,
+                                          const AttrSlots& in,
+                                          proto_ulong count,
+                                          proto_ulong offset,
+                                          const ProtoObject* value) {
             if (PROTO_LIKELY(count <= 4)) {
-                const ProtoObject* v0 = (offset == 0) ? value : oc->values[0];
-                const ProtoObject* v1 = (offset == 1) ? value : oc->values[1];
-                const ProtoObject* v2 = (offset == 2) ? value : oc->values[2];
-                const ProtoObject* v3 = (offset == 3) ? value : oc->values[3];
-                return new(context) ProtoObjectCell(context, oc->parent, targetShape, v0, v1, v2, v3);
+                const ProtoObject* v0 = (offset == 0) ? value : in.values[0];
+                const ProtoObject* v1 = (offset == 1) ? value : in.values[1];
+                const ProtoObject* v2 = (offset == 2) ? value : in.values[2];
+                const ProtoObject* v3 = (offset == 3) ? value : in.values[3];
+                return AttrSlots(v0, v1, v2, v3);
             }
             if (PROTO_LIKELY(count <= 24)) {
                 const proto_ulong top = offset / 6;
                 const proto_ulong rem = offset % 6;
-                const auto* oldLeaf = static_cast<const ProtoAttrLeafCell*>(oc->blocks[top]);
+                const auto* oldLeaf = static_cast<const ProtoAttrLeafCell*>(in.blocks[top]);
                 const auto* newLeaf = oldLeaf
                     ? oldLeaf->withValueAt(context, rem, value)
                     : new(context) ProtoAttrLeafCell(context, rem, value);
-                const Cell* b0 = (top == 0) ? newLeaf : oc->blocks[0];
-                const Cell* b1 = (top == 1) ? newLeaf : oc->blocks[1];
-                const Cell* b2 = (top == 2) ? newLeaf : oc->blocks[2];
-                const Cell* b3 = (top == 3) ? newLeaf : oc->blocks[3];
-                return new(context) ProtoObjectCell(context, oc->parent, targetShape, b0, b1, b2, b3);
+                const Cell* b0 = (top == 0) ? newLeaf : in.blocks[0];
+                const Cell* b1 = (top == 1) ? newLeaf : in.blocks[1];
+                const Cell* b2 = (top == 2) ? newLeaf : in.blocks[2];
+                const Cell* b3 = (top == 3) ? newLeaf : in.blocks[3];
+                return AttrSlots(b0, b1, b2, b3);
             }
             if (PROTO_LIKELY(count <= 144)) {
                 const proto_ulong top = offset / 36;
                 const proto_ulong r1 = offset % 36;
                 const proto_ulong mid = r1 / 6;
                 const proto_ulong rem = r1 % 6;
-                const auto* oldB1 = static_cast<const ProtoAttrBranchCell*>(oc->blocks[top]);
+                const auto* oldB1 = static_cast<const ProtoAttrBranchCell*>(in.blocks[top]);
                 const auto* oldLeaf = oldB1 ? static_cast<const ProtoAttrLeafCell*>(oldB1->children[mid]) : nullptr;
                 const auto* newLeaf = oldLeaf
                     ? oldLeaf->withValueAt(context, rem, value)
@@ -357,11 +391,11 @@ namespace proto
                 const auto* newB1 = oldB1
                     ? oldB1->withChildAt(context, mid, newLeaf)
                     : new(context) ProtoAttrBranchCell(context, mid, newLeaf);
-                const Cell* b0 = (top == 0) ? newB1 : oc->blocks[0];
-                const Cell* b1 = (top == 1) ? newB1 : oc->blocks[1];
-                const Cell* b2 = (top == 2) ? newB1 : oc->blocks[2];
-                const Cell* b3 = (top == 3) ? newB1 : oc->blocks[3];
-                return new(context) ProtoObjectCell(context, oc->parent, targetShape, b0, b1, b2, b3);
+                const Cell* b0 = (top == 0) ? newB1 : in.blocks[0];
+                const Cell* b1 = (top == 1) ? newB1 : in.blocks[1];
+                const Cell* b2 = (top == 2) ? newB1 : in.blocks[2];
+                const Cell* b3 = (top == 3) ? newB1 : in.blocks[3];
+                return AttrSlots(b0, b1, b2, b3);
             }
             if (PROTO_LIKELY(count <= 864)) {
                 const proto_ulong top = offset / 216;
@@ -370,7 +404,7 @@ namespace proto
                 const proto_ulong r2 = r1 % 36;
                 const proto_ulong m2 = r2 / 6;
                 const proto_ulong rem = r2 % 6;
-                const auto* oldB1 = static_cast<const ProtoAttrBranchCell*>(oc->blocks[top]);
+                const auto* oldB1 = static_cast<const ProtoAttrBranchCell*>(in.blocks[top]);
                 const auto* oldB2 = oldB1 ? static_cast<const ProtoAttrBranchCell*>(oldB1->children[m1]) : nullptr;
                 const auto* oldLeaf = oldB2 ? static_cast<const ProtoAttrLeafCell*>(oldB2->children[m2]) : nullptr;
                 const auto* newLeaf = oldLeaf
@@ -382,11 +416,11 @@ namespace proto
                 const auto* newB1 = oldB1
                     ? oldB1->withChildAt(context, m1, newB2)
                     : new(context) ProtoAttrBranchCell(context, m1, newB2);
-                const Cell* b0 = (top == 0) ? newB1 : oc->blocks[0];
-                const Cell* b1 = (top == 1) ? newB1 : oc->blocks[1];
-                const Cell* b2 = (top == 2) ? newB1 : oc->blocks[2];
-                const Cell* b3 = (top == 3) ? newB1 : oc->blocks[3];
-                return new(context) ProtoObjectCell(context, oc->parent, targetShape, b0, b1, b2, b3);
+                const Cell* b0 = (top == 0) ? newB1 : in.blocks[0];
+                const Cell* b1 = (top == 1) ? newB1 : in.blocks[1];
+                const Cell* b2 = (top == 2) ? newB1 : in.blocks[2];
+                const Cell* b3 = (top == 3) ? newB1 : in.blocks[3];
+                return AttrSlots(b0, b1, b2, b3);
             }
             proto_ulong step = 1296;
             unsigned depth = 4;
@@ -396,12 +430,26 @@ namespace proto
             }
             const proto_ulong top = offset / step;
             const proto_ulong rem = offset % step;
-            const Cell* newSub = setSubtreeAt(context, oc->blocks[top], depth, step, rem, value);
-            const Cell* b0 = (top == 0) ? newSub : oc->blocks[0];
-            const Cell* b1 = (top == 1) ? newSub : oc->blocks[1];
-            const Cell* b2 = (top == 2) ? newSub : oc->blocks[2];
-            const Cell* b3 = (top == 3) ? newSub : oc->blocks[3];
-            return new(context) ProtoObjectCell(context, oc->parent, targetShape, b0, b1, b2, b3);
+            const Cell* newSub = setSubtreeAt(context, in.blocks[top], depth, step, rem, value);
+            const Cell* b0 = (top == 0) ? newSub : in.blocks[0];
+            const Cell* b1 = (top == 1) ? newSub : in.blocks[1];
+            const Cell* b2 = (top == 2) ? newSub : in.blocks[2];
+            const Cell* b3 = (top == 3) ? newSub : in.blocks[3];
+            return AttrSlots(b0, b1, b2, b3);
+        }
+
+        /**
+         * setSlotAt: the object cell of `targetShape` whose slots are those of
+         * `oc` with slot `offset` set to `value` (slotsWithValueAt).
+         */
+        inline const ProtoObjectCell* setSlotAt(ProtoContext* context,
+                                                const ProtoObjectCell* oc,
+                                                const ProtoShape* targetShape,
+                                                proto_ulong count,
+                                                proto_ulong offset,
+                                                const ProtoObject* value) {
+            return newObjectCell(context, oc->parent, targetShape,
+                                 slotsWithValueAt(context, AttrSlots(oc), count, offset, value));
         }
 
         /**
@@ -594,29 +642,29 @@ namespace proto
         /**
          * Appends a brand-new attribute value at `offset = oldCount` (`newCount = oldCount + 1`),
          * handling indirection level transitions (4 -> 5, 24 -> 25, 144 -> 145, 4*6^d -> 4*6^d + 1)
-         * without copying existing full subtrees.
+         * without copying existing full subtrees, in the slots `in` of an
+         * object of `oldCount` attributes.
          */
-        inline const ProtoObjectCell* appendValueAt(ProtoContext* context,
-                                                    const ProtoObjectCell* oc,
-                                                    const ProtoShape* newShape,
-                                                    proto_ulong oldCount,
-                                                    const ProtoObject* value) {
+        inline AttrSlots slotsWithAppended(ProtoContext* context,
+                                           const AttrSlots& in,
+                                           proto_ulong oldCount,
+                                           const ProtoObject* value) {
             const proto_ulong newCount = oldCount + 1;
             if (PROTO_LIKELY(newCount <= 4)) {
-                const ProtoObject* v0 = (oldCount == 0) ? value : oc->values[0];
-                const ProtoObject* v1 = (oldCount == 1) ? value : (oldCount > 1 ? oc->values[1] : nullptr);
-                const ProtoObject* v2 = (oldCount == 2) ? value : (oldCount > 2 ? oc->values[2] : nullptr);
+                const ProtoObject* v0 = (oldCount == 0) ? value : in.values[0];
+                const ProtoObject* v1 = (oldCount == 1) ? value : (oldCount > 1 ? in.values[1] : nullptr);
+                const ProtoObject* v2 = (oldCount == 2) ? value : (oldCount > 2 ? in.values[2] : nullptr);
                 const ProtoObject* v3 = (oldCount == 3) ? value : nullptr;
-                return new(context) ProtoObjectCell(context, oc->parent, newShape, v0, v1, v2, v3);
+                return AttrSlots(v0, v1, v2, v3);
             }
             if (oldCount == 4) {
                 // Transition d: 0 -> 1 (inline 4 values -> first 6-value leaf)
                 const auto* leaf = new(context) ProtoAttrLeafCell(
-                    context, oc->values[0], oc->values[1], oc->values[2], oc->values[3], value, nullptr);
-                return new(context) ProtoObjectCell(context, oc->parent, newShape, leaf, nullptr, nullptr, nullptr);
+                    context, in.values[0], in.values[1], in.values[2], in.values[3], value, nullptr);
+                return AttrSlots(leaf, nullptr, nullptr, nullptr);
             }
             // Check if oldCount is exactly 4 * 6^d (24, 144, 864, ...):
-            // if so, the 4 full subtrees in oc->blocks[0..3] become children[0..3]
+            // if so, the 4 full subtrees in in.blocks[0..3] become children[0..3]
             // of the new root branch at blocks[0], and children[4] gets a fresh spine!
             proto_ulong cap = 24;
             unsigned prevDepth = 1;
@@ -630,10 +678,23 @@ namespace proto
                     spine = new(context) ProtoAttrBranchCell(context, 0, spine);
                 }
                 const auto* rootBranch = new(context) ProtoAttrBranchCell(
-                    context, oc->blocks[0], oc->blocks[1], oc->blocks[2], oc->blocks[3], spine, nullptr);
-                return new(context) ProtoObjectCell(context, oc->parent, newShape, rootBranch, nullptr, nullptr, nullptr);
+                    context, in.blocks[0], in.blocks[1], in.blocks[2], in.blocks[3], spine, nullptr);
+                return AttrSlots(rootBranch, nullptr, nullptr, nullptr);
             }
-            return setSlotAt(context, oc, newShape, newCount, oldCount, value);
+            return slotsWithValueAt(context, in, newCount, oldCount, value);
+        }
+
+        /**
+         * appendValueAt: the object cell of `newShape` whose slots are those
+         * of `oc` with `value` appended at `oldCount` (slotsWithAppended).
+         */
+        inline const ProtoObjectCell* appendValueAt(ProtoContext* context,
+                                                    const ProtoObjectCell* oc,
+                                                    const ProtoShape* newShape,
+                                                    proto_ulong oldCount,
+                                                    const ProtoObject* value) {
+            return newObjectCell(context, oc->parent, newShape,
+                                 slotsWithAppended(context, AttrSlots(oc), oldCount, value));
         }
     }
 
@@ -1243,15 +1304,20 @@ namespace proto
             }
 
             // General case for newCount > 24: apply appends to reach newCount's
-            // tree geometry, then apply updates.
-            const ProtoObjectCell* cur = currentOc;
+            // tree geometry, then apply updates, on the slots alone, and make
+            // one object cell of the final shape.  An object cell per step
+            // with the final shape would not match it while the steps are
+            // below newCount's geometry (values inline under a shape of more
+            // than 4 names), and the collector traces such garbage while it
+            // is young (AttrSlots).
+            AttrSlots slots(currentOc);
             for (unsigned j = 0; j < addedCount; ++j) {
-                cur = appendValueAt(context, cur, newShape, oldCount + j, addedVals[j]);
+                slots = slotsWithAppended(context, slots, oldCount + j, addedVals[j]);
             }
             for (unsigned i = 0; i < updateCount; ++i) {
-                cur = setSlotAt(context, cur, newShape, newCount, updates[i].offset, updates[i].value);
+                slots = slotsWithValueAt(context, slots, newCount, updates[i].offset, updates[i].value);
             }
-            return cur;
+            return newObjectCell(context, currentOc->parent, newShape, slots);
         };
 
         auto* oc = toImpl<const ProtoObjectCell>(this);
