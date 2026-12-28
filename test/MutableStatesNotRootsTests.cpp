@@ -243,7 +243,7 @@ TEST(MutableStatesNotRoots, OldTableVersionsNeverKeepReusedCells) {
     // The table's current versions, which hold every dead entry.  They stay
     // alive through the cycle below: the table itself holds them.
     std::vector<const ProtoObject*> versions;
-    for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+    for (int s = 0; s < kMutableShards; ++s) {
         if (const ProtoSparseList* r = globalMutableShards[s].root.load(std::memory_order_acquire))
             versions.push_back(reinterpret_cast<const ProtoObject*>(r));
     }

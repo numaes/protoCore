@@ -326,7 +326,7 @@ namespace proto {
                                   ProtoSparseList* const* snapshot,
                                   std::vector<const ProtoSparseListImplementation*>& stack) {
             std::size_t entries = 0;
-            for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+            for (int s = 0; s < kMutableShards; ++s) {
                 const ProtoSparseList* root = snapshot[s];
                 if (!root) continue;
                 ProtoObjectPointer p{};
@@ -336,7 +336,7 @@ namespace proto {
             }
             index.reset(entries);
             const std::size_t markedBefore = marker.marked.size();
-            for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+            for (int s = 0; s < kMutableShards; ++s) {
                 const ProtoSparseList* root = snapshot[s];
                 if (!root) continue;
                 ProtoObjectPointer p{};
@@ -488,11 +488,10 @@ namespace proto {
             multispace::appendRefsOfDestroyedSpaces(refs, ending ? &ownId : nullptr);
             if (refs.empty()) return;
             ProtoContext* gc = space->gcContext;
-            constexpr proto_ulong kShards = ProtoSpace::MUTABLE_ROOT_SHARDS;
 
             std::sort(refs.begin(), refs.end(), [](proto_ulong a, proto_ulong b) {
-                const proto_ulong sa = a % kShards;
-                const proto_ulong sb = b % kShards;
+                const unsigned sa = mutableShardOf(a);
+                const unsigned sb = mutableShardOf(b);
                 return sa != sb ? sa < sb : a < b;
             });
             // Sorted by shard, then by key: each shard's run is the sorted,
@@ -501,9 +500,9 @@ namespace proto {
 
             std::size_t begin = 0;
             while (begin < refs.size()) {
-                const proto_ulong shard = refs[begin] % kShards;
+                const unsigned shard = mutableShardOf(refs[begin]);
                 std::size_t end = begin + 1;
-                while (end < refs.size() && refs[end] % kShards == shard) ++end;
+                while (end < refs.size() && mutableShardOf(refs[end]) == shard) ++end;
 
                 auto& slot = globalMutableShards[shard].root;
                 for (int attempt = 1;; ++attempt) {
@@ -545,6 +544,11 @@ namespace proto {
             gcmark::MarkStack markStack(gcmark::markStackCapacity());
             gcmark::CellBlockList markedList;
             MutableStateIndex mutableStates;
+            // The shard roots of the global mutable table as of this cycle's
+            // stop-the-world: the only table the marker resolves a
+            // mutable_ref through.  Allocated here, once, so the pause only
+            // copies pointers; all null outside a cycle.
+            std::vector<ProtoSparseList*> mutableSnapshot(kMutableShards, nullptr);
             std::vector<const ProtoSparseListImplementation*> tableNodeStack;
             std::vector<const Cell*> retiredStates;
             std::unique_lock<std::recursive_mutex> lock(ProtoSpace::globalMutex);
@@ -905,7 +909,7 @@ namespace proto {
                 // for a handle it never reaches, while the handle lives
                 // (docs/GLOBAL_MUTABLE_TABLE.md, "Several spaces").
                 //
-                // Cost: O(MUTABLE_ROOT_SHARDS) atomic reads, ~2 KB store.
+                // Cost: O(kMutableShards) atomic reads and pointer stores.
                 // Independent of heap size or live-object count.  No write
                 // barriers anywhere in the runtime — the snapshot replaces
                 // them.  See docs/STW_ELIMINATION_RESEARCH.md § 13.
@@ -914,10 +918,10 @@ namespace proto {
 #else
                 constexpr bool statesAreRoots = true;
 #endif
-                for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+                for (int s = 0; s < kMutableShards; ++s) {
                     ProtoSparseList* r =
                         globalMutableShards[s].root.load(std::memory_order_acquire);
-                    space->gcMutableSnapshot[s] = r;
+                    mutableSnapshot[s] = r;
                     if (statesAreRoots && r) addRootObj(reinterpret_cast<const ProtoObject*>(r));
                 }
                 // From here until this cycle's Phase 5b, an entry whose handle
@@ -1026,7 +1030,7 @@ namespace proto {
                 // safely, because:
                 //
                 //   1. The mutable-shard snapshot captured in Phase 2
-                //      (gcMutableSnapshot[]) gives the marker a frozen
+                //      (mutableSnapshot) gives the marker a frozen
                 //      view of every reachable mutable.  Workers may CAS
                 //      mutableRoot[s] freely; the marker never reads the
                 //      live table.
@@ -1201,7 +1205,7 @@ namespace proto {
                 // The table's nodes, and the index of its states (indexSnapshot).
                 std::size_t tableNodesMarked = 0;
                 if (!statesAreRoots) {
-                    tableNodesMarked = indexSnapshot(marker, mutableStates, space->gcMutableSnapshot,
+                    tableNodesMarked = indexSnapshot(marker, mutableStates, mutableSnapshot.data(),
                                                      tableNodeStack);
                     marker.mutableStates = &mutableStates;
                 }
@@ -1286,7 +1290,7 @@ namespace proto {
 
                 // Phase 3 (Resume The World) already happened above —
                 // BEFORE the mark loop, not after.  Mark ran concurrent
-                // with the mutators using gcMutableSnapshot.  Sweep
+                // with the mutators using mutableSnapshot.  Sweep
                 // below continues to run unlocked, as it always did.
 #ifdef PROTOCORE_GC_INSTRUMENT
                 auto t_phase5_start = std::chrono::steady_clock::now();
@@ -1463,8 +1467,8 @@ namespace proto {
                 // Safe to run unlocked (same regime as the bulk-unmark
                 // loop above): only the GC thread reads or writes the
                 // snapshot table.
-                for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
-                    space->gcMutableSnapshot[s] = nullptr;
+                for (int s = 0; s < kMutableShards; ++s) {
+                    mutableSnapshot[s] = nullptr;
                 }
                 // The mark bits this cycle set are all cleared (Phase 6):
                 // hand the token to the next cycle of any space.

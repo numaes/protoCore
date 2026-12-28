@@ -10,6 +10,10 @@
 
 #include "../base/BaseInternal.h"
 
+#ifdef PROTOCORE_GC_INSTRUMENT
+#include <unordered_set>
+#endif
+
 namespace proto {
 
 #ifdef PROTOCORE_GC_INSTRUMENT
@@ -33,6 +37,9 @@ namespace proto {
         // published: cells in whatever order the sweep met them).
         extern std::atomic<std::uint64_t> refillFreshCells;
         extern std::atomic<std::uint64_t> refillRecycledCells;
+        // Free chunks carved from a fresh OS block, by address (globalMutex
+        // held): tells the two origins above apart.
+        std::unordered_set<const void*>& freshChunks();
     }
 #endif
 

@@ -6,8 +6,8 @@
  *
  *   bulk_remove_benchmark <entries> <pattern> [reps]
  *
- * `entries` live entries are spread over the 256 shards as the table spreads
- * them (ref r goes to shard r % 256, refs are consecutive).  `pattern` picks
+ * `entries` live entries are spread over the shards as the table spreads
+ * them (ref r goes to mutableShardOf(r), refs are consecutive).  `pattern` picks
  * the dead ones:
  *   all     every entry (a whole program's mutables die, e.g. at exit)
  *   rand90  each ref with probability 9/10
@@ -24,6 +24,7 @@
 #include "../core/base/BaseInternal.h"
 #include "../core/keyed/KeyedInternal.h"
 #include "../core/keyed/SparseListAlgorithms.h"
+#include "../core/space/SpaceInternal.h"
 
 #include <algorithm>
 #include <chrono>
@@ -43,7 +44,7 @@ int main(int argc, char** argv) {
     const proto_ulong entries = std::strtoull(argv[1], nullptr, 10);
     const char* pattern = argv[2];
     const int reps = argc > 3 ? std::atoi(argv[3]) : 3;
-    constexpr proto_ulong kShards = ProtoSpace::MUTABLE_ROOT_SHARDS;
+    constexpr proto_ulong kShards = kMutableShards;
 
     ProtoSpace space;
     ProtoContext ctx(&space, space.rootContext, nullptr, nullptr, nullptr, nullptr, 1);
@@ -57,7 +58,7 @@ int main(int argc, char** argv) {
     {
         std::vector<std::vector<proto_ulong>> keys(kShards);
         for (proto_ulong r = 1; r <= entries; ++r) {
-            const proto_ulong s = r % kShards;
+            const proto_ulong s = mutableShardOf(r);
             keys[s].push_back(r);
             bool die = false;
             if (!std::strcmp(pattern, "all")) die = true;

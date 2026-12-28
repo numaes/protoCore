@@ -252,7 +252,7 @@ private:
     //---------------------------------------------------------------- entries
     void collectEntries()
     {
-        for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+        for (int s = 0; s < kMutableShards; ++s) {
             const ProtoSparseList* root =
                 globalMutableShards[s].root.load(std::memory_order_acquire);
             if (!root) continue;

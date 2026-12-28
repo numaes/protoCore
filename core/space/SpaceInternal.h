@@ -23,12 +23,38 @@ namespace proto {
     // first space of a process has id 0 and keeps the refs it always had.
     constexpr unsigned kMutableRefSpaceShift = 40;
 
-    // The process-global table of mutable states: 256 shards, each an
-    // immutable sparse list keyed by mutable_ref and published by
+    // Shards of the global mutable table.  A write copies the
+    // path from its shard's root to the object's entry, and invalidates the
+    // cached state of every other object of the shard in every thread, so both
+    // costs fall as the shards grow in number; the stop-the-world copies one
+    // pointer per shard, so the pause grows with them.  The measurements
+    // behind the value are in docs/MUTABLE_SHARDING_AND_CACHE_REFACTOR.md,
+    // section 11.  Internal: ProtoSpace::MUTABLE_ROOT_SHARDS only sizes two
+    // unused members that keep the ABI 5 layout of the class.
+    constexpr unsigned kMutableShardBits = 14;
+    constexpr int kMutableShards = 1 << kMutableShardBits;
+
+    // The process-global table of mutable states: kMutableShards shards, each
+    // an immutable sparse list keyed by mutable_ref and published by
     // compare-and-swap.  Constant-initialized (all roots null); the first
-    // ProtoSpace installs an empty perennial list in every shard.  Every
-    // space's collector snapshots and marks all of it.
-    extern PROTOCORE_DATA ProtoSpace::MutableShardSlot globalMutableShards[ProtoSpace::MUTABLE_ROOT_SHARDS];
+    // ProtoSpace installs the empty perennial list in every shard.  Every
+    // space's collector snapshots and marks all of it.  The table is dense
+    // (eight roots per cache line) because the stop-the-world reads all of it:
+    // with a line per root the pause was limited by the memory it touched.
+    struct MutableShardRoot {
+        std::atomic<ProtoSparseList*> root;
+    };
+    extern PROTOCORE_DATA MutableShardRoot globalMutableShards[kMutableShards];
+
+    // The shard of a mutable object.  Refs are handed out in sequence, so the
+    // low bits spread objects evenly; they are rotated to the top of the index
+    // so that 256 consecutive refs, objects likely written at the same time by
+    // different threads, never share a cache line of the dense table.
+    inline unsigned mutableShardOf(proto_ulong ref) {
+        constexpr unsigned kSpreadBits = 8;
+        const unsigned low = static_cast<unsigned>(ref) & (kMutableShards - 1);
+        return (low >> kSpreadBits) | ((low & ((1u << kSpreadBits) - 1)) << (kMutableShardBits - kSpreadBits));
+    }
 
     // The id a space carries in the high bits of its refs.
     inline proto_ulong spaceIdOf(const ProtoSpace* space) {

@@ -319,3 +319,56 @@ TEST(GlobalMutableTable, AValueHeldByAnotherSpacesThreadSurvivesUntilItsSafepoin
     EXPECT_GT(h.checks.load(), 0);
     EXPECT_EQ(h.corrupt.load(), 0) << "A freed a value B's thread still used before its safepoint";
 }
+
+// ---------------------------------------------------------------------------
+// The shard index (mutableShardOf, core/space/SpaceInternal.h)
+// ---------------------------------------------------------------------------
+
+// Consecutive refs fill every shard evenly: the index is a permutation of the
+// low bits of the ref, whatever the space id in its high bits.
+TEST(MutableShardIndex, ConsecutiveRefsUseEveryShardOnce) {
+    for (const proto_ulong spaceId : {PROTO_UL(0), PROTO_UL(1), PROTO_UL(77)}) {
+        const proto_ulong first = (spaceId << kMutableRefSpaceShift) | PROTO_UL(12345);
+        std::vector<int> uses(kMutableShards, 0);
+        for (int i = 0; i < kMutableShards; ++i) {
+            const unsigned shard = mutableShardOf(first + static_cast<proto_ulong>(i));
+            ASSERT_LT(shard, static_cast<unsigned>(kMutableShards));
+            ++uses[shard];
+        }
+        for (int s = 0; s < kMutableShards; ++s) ASSERT_EQ(uses[s], 1) << "shard " << s;
+    }
+}
+
+// Objects created one after another, by any threads, do not share a cache
+// line of the table: a line holds roots whose refs are at least 256 apart
+// (modulo the number of shards).
+TEST(MutableShardIndex, NearbyRefsDoNotShareACacheLine) {
+    constexpr int kRootsPerLine = 64 / static_cast<int>(sizeof(globalMutableShards[0]));
+    for (proto_ulong ref = 1; ref < static_cast<proto_ulong>(kMutableShards); ref += 97) {
+        for (proto_ulong next = ref + 1; next < ref + 256; ++next)
+            ASSERT_NE(mutableShardOf(ref) / kRootsPerLine, mutableShardOf(next) / kRootsPerLine)
+                << ref << " and " << next;
+    }
+}
+
+// Two objects of one shard keep separate states: a write to one invalidates
+// the cached state of the other, which must then be read from the table.
+TEST(MutableShardIndex, ObjectsOfOneShardKeepSeparateStates) {
+    ProtoSpace space;
+    ProtoContext* c = space.rootContext;
+    const ProtoString* key = ProtoString::createSymbol(c, "value");
+    const ProtoObject* a = c->newObject(true);
+    const unsigned shard = mutableShardOf(toImpl<const ProtoObjectCell>(a)->mutable_ref);
+    const ProtoObject* b = nullptr;
+    for (int i = 0; i <= kMutableShards && !b; ++i) {
+        const ProtoObject* o = c->newObject(true);
+        if (mutableShardOf(toImpl<const ProtoObjectCell>(o)->mutable_ref) == shard) b = o;
+    }
+    ASSERT_NE(b, nullptr);
+    for (int i = 0; i < 100; ++i) {
+        a->setAttribute(c, key, c->fromInteger(i));
+        b->setAttribute(c, key, c->fromInteger(-i));
+        ASSERT_EQ(a->getAttribute(c, key)->asLong(c), i);
+        ASSERT_EQ(b->getAttribute(c, key)->asLong(c), -i);
+    }
+}

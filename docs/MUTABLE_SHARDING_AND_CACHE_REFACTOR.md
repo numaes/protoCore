@@ -1,6 +1,6 @@
 # Mutable Object Refactor: Wider Sharding + Per-Thread Value Cache
 
-**Status:** Implemented (April 2026). Sections 1–9 record the design as written before implementation, when `mutableRoot` had 16 shards; section 10 records the results.
+**Status:** Implemented (April 2026). Sections 1–9 record the design as written before implementation, when `mutableRoot` had 16 shards; section 10 records the results. Section 11 records the change to 16,384 shards in 3.7.2, which replaces the shard count, the selection and the padding described before it.
 **Author:** core team
 **Date:** 2026-04-25
 **Scope:** `protoCore` only. **The public API does not change.**
@@ -463,3 +463,36 @@ The original results table also stated linear scaling up to 128 cores. No measur
 In the current code, the shard is selected with `mutable_ref % ProtoSpace::MUTABLE_ROOT_SHARDS` (`core/ProtoObject.cpp`), and `AttributeCacheEntry` has grown to 32 bytes while `MutableValueCacheEntry` remains 24 bytes (`headers/proto_internal.h`).
 
 The 256-shard system provides a significant headroom for future high-concurrency workloads while the per-thread cache effectively transforms a global state lookup into a local memory operation.
+
+---
+
+## 11. From 256 to 16,384 Shards (3.7.2, December 2026)
+
+**Why.** An external comparison of protoST with Cuis Smalltalk (Hernán Wilkinson, github.com/hernanwilkinson/protoCore-Cuis-Comparison) measured writes whose cost grew from 23 ns with one live mutable object to 834 ns with 262,144. Two costs grow with the number of objects per shard:
+
+- a write copies one 64-byte cell per level of its shard's tree;
+- a cached state is valid only while its shard's root is unchanged (section 4), so a write to any object of a shard invalidates, in every thread, the cached state of all the others.
+
+**What changed.**
+
+1. The number of shards is the internal constant `kMutableShards` (core/space/SpaceInternal.h). `ProtoSpace::MUTABLE_ROOT_SHARDS` stays at 256 in the public header, where it only sizes two unused members: `sizeof(ProtoSpace)` and every offset are unchanged, so embedders run unrebuilt.
+2. The table is dense, eight roots per cache line. The stop-the-world reads all of it, and with one line per root the pause grew with the memory touched. `mutableShardOf` rotates the low eight bits of the ref to the top of the index, so any 256 consecutive refs are on different lines and threads that create objects at the same time do not share one.
+3. All shards start with one shared empty list instead of one each.
+4. The collector's per-cycle copy of the roots belongs to the collector thread.
+
+**Choosing the count.** Release builds, adaptive heap, AMD Ryzen laptop (12 hardware threads) with background load; `mutable_write_gc_bench` of the comparison repository, objects of four attributes written at random, nanoseconds per write, best of three runs. The pause is the mean stop-the-world of a `-DPROTOCORE_GC_INSTRUMENT=ON` build.
+
+| Live objects, threads | 256 padded (3.7.1) | 4,096 padded | 65,536 padded | **16,384 dense** | 65,536 dense |
+|---|---|---|---|---|---|
+| 1, 1 | 148 | 141 | 124 | **160** | 108 |
+| 4,096, 1 | 461 | 281 | 326 | **258** | 246 |
+| 65,536, 1 | 1190 | 963 | 601 | **712** | 571 |
+| 262,144, 1 | 1767 | 1399 | 992 | **1087** | 962 |
+| 4,096, 6 | 878 | 461 | 472 | **485** | 469 |
+| 65,536, 6 | 1963 | 1354 | 816 | **1041** | 763 |
+| Pause, 4,096 objects, 1 thread | 20 us | 44 us | 670 us | **43 us** | 127 us |
+| Pause, 65,536 objects, 6 threads | 33 us | 57 us | 430 us | **66 us** | 179 us |
+
+The row with one object does not depend on the count; its spread is the noise of the machine. 65,536 dense shards write 5 to 27 % faster than 16,384, for a pause about three times as long. Short pauses are what the design buys with its slower writes, so 16,384 was chosen.
+
+**What this does not change.** Threads that write the same object still retry each other's compare-and-swap, and a write to a single live object costs what it did: one new version, one table cell and one publication.

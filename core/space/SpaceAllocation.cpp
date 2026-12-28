@@ -71,13 +71,12 @@ namespace proto {
         }
 
         /**
-         * The perennial empty list each shard of the global mutable table
+         * The perennial empty list every shard of the global mutable table
          * starts with.  The first mutable object stored in a shard replaces
-         * its root with a heap tree, and nothing referenced the perennial
-         * empty any more: 256 cells per process that LeakSanitizer reported
-         * at exit.  Perennial means reachable for the life of the process, so
-         * they are held in initialMutableShardRoots (below, outside this
-         * namespace).
+         * its root with a heap tree, so once every shard is in use nothing in
+         * the table references the empty list and LeakSanitizer would report
+         * it at exit.  Perennial means reachable for the life of the process,
+         * so it is held in initialMutableShardRoot (ProtoSpace.cpp).
          */
         /**
          * Under a hard heap limit, all running threads' refill batches

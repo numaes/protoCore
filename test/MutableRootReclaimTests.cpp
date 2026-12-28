@@ -1,6 +1,6 @@
 // MutableRootReclaimTests.cpp — release of mutables-tree entries.
 //
-// A mutable object's state lives in ProtoSpace::mutableRoot, in the shard
+// A mutable object's state lives in globalMutableShards, in the shard
 // selected by its handle's mutable_ref.  When the handle is collected, its
 // finalizer only records the ref; after sweep the collector removes the
 // recorded entries, one compare-and-swap per shard, so the state and the
@@ -83,7 +83,7 @@ proto::proto_ulong mutableRefOf(const ProtoObject* object) {
 
 bool hasEntry(ProtoSpace& space, ProtoContext* ctx, proto::proto_ulong ref) {
     const ProtoSparseList* root =
-        globalMutableShards[ref % ProtoSpace::MUTABLE_ROOT_SHARDS].root.load();  // the table is process-global
+        globalMutableShards[mutableShardOf(ref)].root.load();  // the table is process-global
     return sparseListGetRaw(ctx, root, ref) != nullptr;
 }
 
