@@ -39,9 +39,9 @@ by installing the library, without a rebuild.
 - Thanks to **Hernán Wilkinson**, whose independent comparison of protoCore and
   protoST with Cuis Smalltalk
   ([protoCore-Cuis-Comparison](https://github.com/hernanwilkinson/protoCore-Cuis-Comparison))
-  led to this release. His benchmarks showed that writes got dearer with the
-  number of live mutable objects, his report questioned the "ZERO" cost claim
-  corrected above, and his published code made both reproducible.
+  led to this release. The benchmarks showed that writes got dearer with the
+  number of live mutable objects, the report questioned the "ZERO" cost claim
+  corrected above, and the published code made both reproducible.
 
 ## [3.7.1] - 2026-12-19
 
