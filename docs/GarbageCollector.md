@@ -9,7 +9,7 @@ The `protoCore` GC is a **concurrent Mark & Sweep collector** with a short coope
 The architectural reason this works without barriers is documented in
 [`STW_ELIMINATION_RESEARCH.md`](./STW_ELIMINATION_RESEARCH.md) § 13 and in §
 "Concurrent Mark Without Barriers" below: protoCore concentrates all
-mutability in `MUTABLE_ROOT_SHARDS = 256` shards.  A 2 KB snapshot of those
+mutability in the `kMutableShards` = 16,384 shards of one table.  A 128 KB copy of those
 shard roots is a complete snapshot of every mutable in the system, and the
 marker reads only that snapshot.  Workers may CAS-swap shards freely;
 the marker never reads the live table during mark.
@@ -324,8 +324,8 @@ segments captured in Phase 2.
 
 The STW window thus contains **only Phase 1 + Phase 2** — root collection,
 whose duration is bounded by the number of running threads, their stack
-depth, the embedder root-set pins and the per-shard snapshot capture (256
-atomic reads).  Independent of heap size, live-object count and the number
+depth, the embedder root-set pins and the per-shard snapshot capture (16,384
+atomic reads of a dense table).  Independent of heap size, live-object count and the number
 of young cells.
 
 ### Phase 4 — Mark (concurrent with mutators)
@@ -573,8 +573,8 @@ state outlived its handle by one cycle.)
   present (`sparseListGetRaw` probe, then `removeAt`; absent refs are
   skipped), and publishes the result with **one** compare-and-swap.  If a
   mutator published to the shard meanwhile, the CAS fails; the GC reloads
-  the root and redoes that shard's batch.  At most 256 publications per
-  cycle, however many mutables died.
+  the root and redoes that shard's batch.  At most one publication per shard
+  and cycle, however many mutables died.
 - The path copies are allocated through `gcContext` (§ 6), whose young
   generation is then submitted.
 - The list is cleared; its capacity is kept for the next cycle.
@@ -681,18 +681,18 @@ any time.  In that world, the marker must coordinate with every mutator
 on every pointer write — hence write barriers.
 
 protoCore takes the opposite path.  **All mutability is concentrated in
-`MUTABLE_ROOT_SHARDS = 256` shards.**  Each Cell is immutable; the only
-state that can change is `space->mutableRoot[s].root` — a `std::atomic<
+the shards of one process-wide table.**  Each Cell is immutable; the only
+state that can change is `globalMutableShards[s].root` — a `std::atomic<
 ProtoSparseList*>` per shard, swapped by CAS in `setAttribute` and
 `setAttributeIfEqual`.
 
-A snapshot of those 256 shard roots is therefore **a complete snapshot of
+A snapshot of the shard roots is therefore **a complete snapshot of
 all mutability in the system**.
 
 ### The mechanism
 At STW Phase 2 (workers parked), the GC reads every shard atomically into
-`gcMutableSnapshot[]`.  256 atomic loads, ~2 KB store, fits in 32 cache
-lines.  The snapshot is taken once per cycle.
+`mutableSnapshot`, a table the collector thread allocates once: 16,384 atomic
+loads and stores, 128 KB (`kMutableShards`; 256 shards up to 3.7.1).  The snapshot is taken once per cycle.
 
 The mark phase then runs OUTSIDE the STW window, using only the snapshot.
 Workers resume and may CAS-swap shards as they please — the marker
@@ -732,17 +732,32 @@ never reads the live `mutableRoot` table again during this cycle.
    lookup path itself does no extra work.
 
 ### Cost
-- **STW pause:** O(threads × stack depth + root-set pins + 256),
+- **STW pause:** O(threads × stack depth + root-set pins + shards),
   independent of heap size, live-object count and young cells.  In absolute terms this is microseconds-to-low-
   milliseconds depending on how many threads must reach a safepoint.
-- **Snapshot table:** `MUTABLE_ROOT_SHARDS * sizeof(ptr) = 2 KB`.  One
-  allocation done at `ProtoSpace` construction; cleared between cycles,
-  never freed.
+- **Snapshot table:** `kMutableShards * sizeof(ptr) = 128 KB`.  Allocated
+  once by the collector thread; cleared between cycles.
 - **Floating garbage:** objects that became unreachable post-STW but
   were reachable at STW survive this cycle (the snapshot still
   references them).  Reclaimed next cycle.  Bounded by one cycle.
-- **Per-mutation cost:** ZERO.  No write barrier on `setAttribute`, no
-  fence beyond the CAS itself.
+- **Per-mutation cost added by the collector:** none.  `setAttribute` has no
+  write barrier and no fence beyond its own CAS.  This is not the cost of the
+  write: see "What a write costs".
+
+### What a write costs
+The collector needs no barrier because a write never overwrites: it allocates.
+`setAttribute` on a mutable object builds the object's new version (one cell up
+to four attributes) and a copy of the path from its shard's root to its entry
+(one cell per level), and publishes the root with a compare-and-swap.  The
+price is paid by the mutator, in allocation, instead of by a barrier.  On the
+machine of section 11 of
+[MUTABLE_SHARDING_AND_CACHE_REFACTOR.md](MUTABLE_SHARDING_AND_CACHE_REFACTOR.md)
+a write takes about 100 ns with one live mutable object and 1.1 µs with 262,144
+written at random, against about a nanosecond for a store in place.  Several
+threads that write the *same* object also retry each other's compare-and-swap.
+An independent comparison with a generational collector
+(github.com/hernanwilkinson/protoCore-Cuis-Comparison, December 2026) reports
+both sides of the trade: slower writes, shorter pauses.
 
 ### Comparison with classical SATB-by-barrier
 G1, ZGC, and Shenandoah all use some flavor of snapshot-at-the-beginning,
@@ -755,7 +770,7 @@ possible.
 protoCore's approach is **SATB-by-snapshot** instead of SATB-by-barrier.
 The snapshot is materialized once upfront in a tiny table; no per-write
 coordination.  The mechanism is dramatically simpler at the cost of
-floating garbage bounded by one cycle and a 2 KB cache-resident table.
+writes that allocate, floating garbage bounded by one cycle and a 128 KB table.
 
 The trade-off is favorable specifically because protoCore concentrates
 mutability.  For a runtime where every object slot can be a mutable
@@ -1594,7 +1609,7 @@ behaviour can be reasoned about quantitatively.
 | Thread quorum wait (slowest mutator to reach a safepoint) | 10–100 μs | safepoint distance in the embedded interpreter | mitigable by instrumenting the interpreter loop |
 | Per-thread context-chain scan (automatic locals + closure locals + one young-chain head per context) | 10–50 μs/thread | call depth × locals per context | bounded by stack depth and typical local count |
 | Global roots (~30 prototypes + literalData symbols) | < 1 μs | constant | O(1) |
-| **`mutableRoot[256]` snapshot** | **< 1 μs** | constant | **O(256) atomic loads, 32 cache lines** |
+| **Mutable-shard snapshot** | **20–35 μs (measured difference with 256 shards)** | constant | **O(16,384) atomic loads, 2,048 cache lines** |
 | Embedder root sets | < 50 μs typical | number of pinned objects | O(num\_pins) |
 | **Tuple interner** | **< 1 μs** | constant | **O(64) published-count reads; entries walked in mark, not STW** |
 | **Module roots** | **< 1 μs** | constant | **O(8) published-count reads; entries walked in mark, not STW** |
@@ -1655,7 +1670,7 @@ gave up to get it.
 
 | GC | Typical pause | Decoupling mechanism | Per-access cost | Architectural constraint |
 |---|---|---|---|---|
-| **protoCore (post-snapshot)** | **30–250 μs (estimate)** | **snapshot of 256 shard roots; immutable Cells** | **zero** | **all mutability routed through `MUTABLE_ROOT_SHARDS` shards (no per-Cell mutable slots; Cells are `const`-only after construction)** |
+| **protoCore (post-snapshot)** | **30–250 μs (estimate)** | **snapshot of the shard roots; immutable Cells** | **no barrier; a write allocates (see "What a write costs")** | **all mutability routed through the shards of one table (no per-Cell mutable slots; Cells are `const`-only after construction)** |
 | ZGC (Java) | 100 μs – 1 ms | concurrent mark + relocation + load barriers + multi-mapping (colored pointers) | load barrier on every reference read | 64-bit multi-mapped virtual address space; JVM-specific; difficult to embed |
 | Shenandoah (Java) | 100 μs – 1 ms | concurrent mark + Brooks pointers + concurrent compaction | indirection + write barrier on every reference | +1 forwarding word per object (Brooks pointer); every dereference pays one indirection |
 | Go | 100 μs – 1 ms | tricolor concurrent mark + hybrid (Yuasa + Dijkstra) write barrier | hybrid write barrier on every pointer store | compiler-emitted barriers; runtime not separable from Go semantics; not embeddable as a library |

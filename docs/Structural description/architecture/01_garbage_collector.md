@@ -9,7 +9,7 @@ protoCore uses a concurrent, non-moving mark-and-sweep collector that runs on a 
 Two properties of the object model make this possible without write barriers:
 
 - **Cells are immutable after construction.** The marker reads only fields that cannot change, so it traverses a stable graph.
-- **All mutable state goes through 256 shard roots** (see [the mutability model](02_mutability_model.md)). A copy of those 256 pointers, taken during the stop-the-world phase, is a complete snapshot of mutable state for the cycle.
+- **All mutable state goes through the shard roots of one table** (16,384 pointers) (see [the mutability model](02_mutability_model.md)). A copy of those pointers, taken during the stop-the-world phase, is a complete snapshot of mutable state for the cycle.
 
 The cost of this approach is floating garbage: objects that become unreachable after the snapshot survive until the next cycle.
 
@@ -27,7 +27,7 @@ With no heap limit (the default), allocation does not start collections by itsel
 ## The Stop-the-World Phase
 
 1. The collector sets a stop-the-world flag and waits until every running thread is parked. Threads park at cooperative safepoints: in the allocator (`allocCell`), in `ProtoContext::safepoint()`, or by being inside an unmanaged region (`ProtoContext::UnmanagedScope`) around a blocking system call.
-2. With all threads parked, it collects the roots, and only the roots: each thread's context chain (local variables, closure variables, return values, the pending root, and one handle per context for its young cells, the head of its young chain), the global roots (prototypes, the resolution chain, embedder `ProtoRootSet`s), and the snapshot of the 256 mutable-shard roots. It also records the tuple interner's published entry counts, takes the pending `DirtySegment`s for this cycle and, with the survivor re-chain, captures the survivor pen in O(1).
+2. With all threads parked, it collects the roots, and only the roots: each thread's context chain (local variables, closure variables, return values, the pending root, and one handle per context for its young cells, the head of its young chain), the global roots (prototypes, the resolution chain, embedder `ProtoRootSet`s), and the snapshot of the mutable-shard roots. It also records the tuple interner's published entry counts, takes the pending `DirtySegment`s for this cycle and, with the survivor re-chain, captures the survivor pen in O(1).
 3. It clears the flag, and the threads resume.
 
 Everything reachable from those roots is immutable, so the traversal, the references of young cells included, runs in the concurrent mark. The work in this phase depends on the number of threads and the depth of their context chains, not on the size of the heap or the number of young cells; this is what makes the collector soft real time. [GarbageCollector.md](../../GarbageCollector.md) estimates the cost of each component.

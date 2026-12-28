@@ -1099,7 +1099,7 @@ namespace proto
         if (oc->isMutableCell()) {
             const auto* moc = static_cast<const ProtoMutableObjectCell*>(oc);
             const proto_ulong ref = moc->mutable_ref;
-            int shard = ref % context->space->MUTABLE_ROOT_SHARDS;
+            unsigned shard = mutableShardOf(ref);
             ProtoContext::CriticalSection cs(context);
             int casIteration = 0;
             while (true) {
@@ -1335,7 +1335,7 @@ namespace proto
 
         const auto* moc = static_cast<const ProtoMutableObjectCell*>(oc);
         const proto_ulong ref = moc->mutable_ref;
-        const int shard = ref % context->space->MUTABLE_ROOT_SHARDS;
+        const unsigned shard = mutableShardOf(ref);
         int casIteration = 0;
         while (true) {
             ++casIteration;
@@ -1396,7 +1396,7 @@ namespace proto
 
         const auto* moc = static_cast<const ProtoMutableObjectCell*>(oc);
         const proto_ulong ref = moc->mutable_ref;
-        const int shard = ref % context->space->MUTABLE_ROOT_SHARDS;
+        const unsigned shard = mutableShardOf(ref);
         AttributeCacheEntry* cache = getShapeCache(context);
 
         ProtoContext::CriticalSection cs(context);
@@ -1477,7 +1477,7 @@ namespace proto
         if (oc->isMutableCell()) {
             const auto* moc = static_cast<const ProtoMutableObjectCell*>(oc);
             const proto_ulong ref = moc->mutable_ref;
-            int shard = ref % context->space->MUTABLE_ROOT_SHARDS;
+            unsigned shard = mutableShardOf(ref);
             ProtoContext::CriticalSection cs(context);
             int casIteration = 0;
             while (true) {

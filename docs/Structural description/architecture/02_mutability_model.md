@@ -8,9 +8,9 @@ Every heap cell in protoCore is immutable after construction. An immutable objec
 
 The current state of a mutable object, an immutable object holding its attributes, is stored outside the cell, in the space's `mutableRoot` table. Updating a mutable object publishes a new state for its `mutable_ref`; the object's cell is not written.
 
-## The Sharded `mutableRoot`
+## The Sharded Table
 
-`mutableRoot` has `MUTABLE_ROOT_SHARDS = 256` shards, and a mutable object belongs to shard `mutable_ref % MUTABLE_ROOT_SHARDS`. Each shard slot holds a `std::atomic<ProtoSparseList*>` and is padded to 64 bytes, so neighbouring slots do not share a cache line. The sparse list maps each `mutable_ref` in the shard to its current state.
+The process-wide table `globalMutableShards` has `kMutableShards` = 16,384 shards, and a mutable object belongs to shard `mutableShardOf(mutable_ref)`. Each slot is a `std::atomic<ProtoSparseList*>`. The table is dense, because every collection copies it with the threads stopped, and the index places consecutive refs on different cache lines. The sparse list maps each `mutable_ref` in the shard to its current state.
 
 ## Compare-and-Swap Updates
 
@@ -42,7 +42,7 @@ The caches are not garbage collector roots: the collector never reads them. Inst
 
 ## Interaction with the Garbage Collector
 
-Every change to mutable state goes through a shard root, so the 256 shard roots describe all mutable state in the system. During the stop-the-world phase the collector copies them into a per-cycle snapshot (`gcMutableSnapshot`), then marks from that snapshot while application threads continue to update the live table. No write barrier is needed. See [the garbage collector overview](01_garbage_collector.md) and [GarbageCollector.md](../../GarbageCollector.md).
+Every change to mutable state goes through a shard root, so the shard roots describe all mutable state in the system. During the stop-the-world phase the collector copies them into a per-cycle snapshot, then marks from that snapshot while application threads continue to update the live table. No write barrier is needed. See [the garbage collector overview](01_garbage_collector.md) and [GarbageCollector.md](../../GarbageCollector.md).
 
 ## What a Mutable Object Costs, and When It Is Released
 

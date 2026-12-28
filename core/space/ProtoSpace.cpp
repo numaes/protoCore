@@ -113,13 +113,15 @@ namespace proto {
         return s - 1;
     }
 
-    // The perennial empty root of each shard of the global mutable table (see
-    // retainedHeapBlocks in the namespace below for why retained memory must
-    // stay reachable).  External linkage on purpose: the array is only ever
-    // written, and an internal one is removed by the optimiser together with
-    // its stores.  Written under globalMutex, once per shard.
-    extern const ProtoSparseList* initialMutableShardRoots[ProtoSpace::MUTABLE_ROOT_SHARDS];
-    const ProtoSparseList* initialMutableShardRoots[ProtoSpace::MUTABLE_ROOT_SHARDS] = {};
+    // The perennial empty list every shard of the global mutable table starts
+    // with (see retainedHeapBlocks in the namespace below for why retained
+    // memory must stay reachable).  One list serves every shard: a root is an
+    // immutable value, and a per-thread cache entry names the object as well
+    // as the root.  External linkage on purpose: the pointer is only read
+    // while the table is installed, and an internal one could be removed by
+    // the optimiser.  Written under globalMutex, once.
+    extern const ProtoSparseList* initialMutableShardRoot;
+    const ProtoSparseList* initialMutableShardRoot = nullptr;
 
     namespace {
         const ProtoList* buildDefaultResolutionChain(ProtoContext* ctx) {
@@ -333,11 +335,10 @@ namespace proto {
 
         // The mutable table is process-global (docs/GLOBAL_MUTABLE_TABLE.md).
         // The first space installs an empty, perennial sparse list in every
-        // shard; later spaces find them in place.  `mutableRoot` stays in the
-        // class only to keep the ABI 3 layout and is never read.  Also zero
-        // the per-cycle GC snapshot of the shard table; the snapshot is
-        // populated under STW at every Phase 2 and cleared at the end of every
-        // cycle, so steady-state it is always nullptr outside the cycle.
+        // shard; later spaces find it in place.  `mutableRoot` and
+        // `gcMutableSnapshot` stay in the class only to keep its ABI layout
+        // and are never read: the table is globalMutableShards, and its
+        // per-cycle snapshot belongs to the collector thread (gcThreadLoop).
         {
             std::lock_guard<std::recursive_mutex> lock(globalMutex);
             // The side state of pacing and of the headroom waits, for every
@@ -346,13 +347,13 @@ namespace proto {
             for (int s = 0; s < MUTABLE_ROOT_SHARDS; ++s) {
                 this->mutableRoot[s].root.store(nullptr);
                 this->gcMutableSnapshot[s] = nullptr;
-                if (globalMutableShards[s].root.load() == nullptr) {
-                    auto* emptyRaw = new(static_cast<ProtoContext*>(nullptr))
-                        ProtoSparseListImplementation(nullptr, 0, PROTO_NONE, nullptr, nullptr, true);
-                    initialMutableShardRoots[s] = emptyRaw->asSparseList(nullptr);
-                    globalMutableShards[s].root.store(
-                        const_cast<ProtoSparseList*>(initialMutableShardRoots[s]));
-                }
+            }
+            if (initialMutableShardRoot == nullptr) {
+                auto* emptyRaw = new(static_cast<ProtoContext*>(nullptr))
+                    ProtoSparseListImplementation(nullptr, 0, PROTO_NONE, nullptr, nullptr, true);
+                initialMutableShardRoot = emptyRaw->asSparseList(nullptr);
+                for (auto& shard : globalMutableShards)
+                    shard.root.store(const_cast<ProtoSparseList*>(initialMutableShardRoot));
             }
         }
 

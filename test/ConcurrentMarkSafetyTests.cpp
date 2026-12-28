@@ -5,7 +5,7 @@
 // the GC mark phase runs OUTSIDE the Stop-The-World window.  Workers may
 // CAS-swap mutableRoot[] shards while the marker is traversing the heap.
 // The marker stays correct by consulting the per-cycle snapshot
-// `gcMutableSnapshot[]`, captured atomically under STW at Phase 2.
+// the collector's snapshot of the shard roots, captured atomically under STW at Phase 2.
 //
 // These tests exercise that invariant: many threads do high-frequency
 // setAttribute / getAttribute on mutable objects, with the GC repeatedly

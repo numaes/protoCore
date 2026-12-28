@@ -2,6 +2,38 @@
 
 All notable changes to protoCore are documented in this file.
 
+## [3.7.2] - 2026-12-28
+
+Patch release: cheaper writes to mutable objects when a program has many.
+**No ABI break: SOVERSION stays 5.** The layout of `ProtoSpace` is unchanged
+and `protoCore.h` changed in comments only, so embedders get the improvement
+by installing the library, without a rebuild.
+
+### Changed
+
+- **The table of mutable states has 16,384 shards instead of 256.** A write
+  copies a shorter path, and invalidates the cached state of fewer other
+  objects. In a benchmark that writes objects at random, a write costs 38 to
+  47 % less with 4,096 or more live mutable objects, on one thread and on six (for
+  example 1190 to 712 ns with 65,536 objects); with a single object it costs
+  the same. The mean stop-the-world pause grows by 20 to 35 us, the time to copy the
+  larger table. Measurements and the choice of the count:
+  `docs/MUTABLE_SHARDING_AND_CACHE_REFACTOR.md`, section 11.
+- `ProtoSpace::MUTABLE_ROOT_SHARDS`, `mutableRoot` and `gcMutableSnapshot` are
+  documented as layout only. Nothing in protoCore has read `mutableRoot` since
+  2.6.0.
+
+### Fixed
+
+- `-DPROTOCORE_GC_INSTRUMENT=ON` builds again; it had not compiled since 3.7.0
+  split `ProtoSpace.cpp` (`gcprof::freshChunks` was not declared).
+
+### Documentation
+
+- `docs/GarbageCollector.md` said that a mutation costs "ZERO". The collector
+  adds no cost to a write, but the write allocates; a new section, "What a
+  write costs", says how much. Reported by Hernán Wilkinson.
+
 ## [3.7.1] - 2026-12-19
 
 Patch release. **No ABI break: SOVERSION stays 5**, and `protoCore.h` is

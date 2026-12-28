@@ -49,7 +49,7 @@ namespace proto {
             // bootstrap / off-thread paths, falls into the slow path.
             MutableValueCacheEntry* cache =
                 context ? context->mutableValueCache_ : nullptr;
-            int shard = mutable_ref % ProtoSpace::MUTABLE_ROOT_SHARDS;
+            unsigned shard = mutableShardOf(mutable_ref);
             proto_ulong idx = mutable_ref % MUTABLE_VALUE_CACHE_DEPTH;
 
             // Validate cache entry by re-loading the live shard root.

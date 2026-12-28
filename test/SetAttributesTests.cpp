@@ -16,6 +16,7 @@
 
 #include <gtest/gtest.h>
 #include "../headers/protoCore.h"
+#include "../core/space/SpaceInternal.h"
 #include "../core/base/BaseInternal.h"
 #include "../core/object/ObjectInternal.h"
 
@@ -181,7 +182,7 @@ TEST_F(SetAttributesTest, AttributeCacheSeesTheNewValues) {
 TEST_F(SetAttributesTest, MutableGroupIsPublishedOnce) {
     // Populate the mutable table so a publication has a real path to copy.
     std::vector<const ProtoObject*> others;
-    for (int i = 0; i < 256 * 16; ++i) {
+    for (int i = 0; i < kMutableShards * 4; ++i) {
         const ProtoObject* o = ctx->newObject(true);
         o->setAttribute(ctx, sym("v"), ctx->fromInteger(i));
         others.push_back(o);

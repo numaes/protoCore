@@ -342,7 +342,7 @@ TEST(ParallelSweep, DroppedMutablesReleaseTheirEntriesWithHelpers) {
     std::size_t left = 0;
     for (proto_ulong ref : refs) {
         const ProtoSparseList* root =
-            globalMutableShards[ref % ProtoSpace::MUTABLE_ROOT_SHARDS].root.load();
+            globalMutableShards[mutableShardOf(ref)].root.load();
         if (sparseListGetRaw(ctx, root, ref) != nullptr) ++left;
     }
     EXPECT_EQ(left, 0u) << "entries of dropped mutables were not released";

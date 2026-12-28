@@ -983,10 +983,13 @@ rules the snapshot mechanism relies on for soundness.  Embedders see
 the same simple, auditable invariant.
 
 ### Cost
-- 2 KB snapshot per cycle, captured under STW in microseconds.
+- 2 KB snapshot per cycle, captured under STW in microseconds (128 KB and
+  tens of microseconds since 3.7.2, which has 16,384 shards).
 - Floating garbage bounded by one cycle.
 - STW pause is O(threads + 256), independent of heap size.
-- ZERO per-mutation overhead.
+- No per-mutation overhead added by the collector. The write itself allocates
+  a new version and a path copy: see "What a write costs" in
+  GarbageCollector.md.
 
 ### What this DOES NOT close
 

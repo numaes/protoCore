@@ -33,7 +33,7 @@
 
 namespace proto {
 
-alignas(64) ProtoSpace::MutableShardSlot globalMutableShards[ProtoSpace::MUTABLE_ROOT_SHARDS];
+alignas(64) MutableShardRoot globalMutableShards[kMutableShards];
 
 namespace multispace {
 
@@ -60,7 +60,7 @@ std::atomic<int> cyclesMax{0};
 proto_ulong countMutableEntriesOfSpace(ProtoContext* context, proto_ulong spaceId) {
     (void) context;
     struct Count { proto_ulong id; proto_ulong n; } count{spaceId, 0};
-    for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+    for (int s = 0; s < kMutableShards; ++s) {
         ProtoSparseList* root = globalMutableShards[s].root.load(std::memory_order_acquire);
         if (!root) continue;
         // A shard root is reachable from the table only until the next CAS
@@ -128,7 +128,7 @@ void appendRefsOfDestroyedSpaces(std::vector<proto_ulong>& refs, const proto_ulo
     }
     if (ids.empty()) return;
     std::sort(ids.begin(), ids.end());
-    for (int s = 0; s < ProtoSpace::MUTABLE_ROOT_SHARDS; ++s) {
+    for (int s = 0; s < kMutableShards; ++s) {
         const ProtoSparseList* root = globalMutableShards[s].root.load(std::memory_order_acquire);
         if (!root) continue;
         forEachKey(root, [&](proto_ulong key) {

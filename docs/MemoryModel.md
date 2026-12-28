@@ -475,7 +475,7 @@ where the answer depends on how many spaces the process holds.
 A mutable object is a pair.  The **handle** is a `ProtoObjectCell` carrying a
 non-zero `mutable_ref`; the **state** is an ordinary immutable
 `ProtoObjectCell` with `mutable_ref == 0`, published into the process-wide
-table (`globalMutableShards[mutable_ref % 256]`) by a compare-and-swap.  The
+table (`globalMutableShards[mutableShardOf(mutable_ref)]`) by a compare-and-swap.  The
 table entry is `(mutable_ref → state)` in a sparse list keyed by an integer, so
 the table does not reference the handle.
 

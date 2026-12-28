@@ -32,7 +32,7 @@ process.
 ## Problem
 
 A mutable object does not hold its state in its own cell. The cell carries a
-`mutable_ref`, and the current state lives in a table of 256 shards, each an
+`mutable_ref`, and the current state lives in a table of shards (16,384 since 3.7.2), each an
 immutable sparse list published by compare-and-swap. Until this change every
 `ProtoSpace` had its own table and its own ref counter, both starting at 1.
 In a process with two spaces, an object of space A read through a context of
@@ -58,10 +58,12 @@ processes, which the design below also solves:
 ## Design
 
 1. **One table per process.** `globalMutableShards` (core/space/MultiSpace.cpp)
-   holds the 256 shard roots, constant-initialized; the first space installs
-   an empty perennial list in each. Every read, write, snapshot and release
-   uses it. `ProtoSpace::mutableRoot` stays in the class only to keep the ABI
-   3 layout; nothing reads it.
+   holds the `kMutableShards` shard roots, constant-initialized; the first space
+   installs one shared empty perennial list in all of them. Every read, write, snapshot and release
+   uses it. `ProtoSpace::mutableRoot`, `gcMutableSnapshot` and
+   `MUTABLE_ROOT_SHARDS` stay in the class only to keep its ABI layout;
+   nothing reads them, so the number of shards can change without an ABI
+   break.
 2. **Refs name their space.** Each space gets a process-unique id at
    construction and its counter starts at `id << 40 | 1`
    (`kMutableRefSpaceShift`), so `generate_mutable_ref` is still one
